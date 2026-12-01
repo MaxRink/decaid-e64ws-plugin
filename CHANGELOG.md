@@ -5,6 +5,26 @@ Every release of this plugin, newest first. The version here is the version in
 `scripts/package-plugin.py --tag` refuses anything else, so a tag cannot
 describe a different build than the one it publishes.
 
+## 0.8.2 — 2026-12-01
+
+A fix release for #35. No setting key moved; certificate pinning and both
+release channels behave as in 0.8.1.
+
+- **Setup assistant, leaving:** **Done** leaves from every step, including a
+  failed address or certificate step. A page with nothing to go back to (the
+  browser view upstream Decaid opens, or a browser tab) now shows "Setup
+  closed" instead of staying put. Leaving saves nothing; only **Save** writes
+  settings, so a pasted but untrusted pin is never stored.
+- **Setup assistant, pasted fingerprint:** a valid pasted fingerprint, as
+  `00:11:22:…` or `001122…`, replaced the probe's failure message with "valid"
+  instead of leaving that message on screen, and **Next** before the second
+  ("Trust anyway") tap says that tap is missing. A new paste needs its own
+  confirmation.
+- **One fingerprint parser:** a `SHA256:` prefix is accepted wherever a pin is
+  read, like `sha256 Fingerprint=`. The setup page no longer normalises a saved
+  pin itself; it asks the plugin's parser. A value that is not 32 bytes of hex
+  is refused with its length and the 64-character requirement.
+
 ## 0.8.1 — 2026-11-27
 
 A fix release from a review of 0.8.0. No setting key moved.

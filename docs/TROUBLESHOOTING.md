@@ -143,8 +143,8 @@ sha256 Fingerprint=91:B4:12:EE:01:4F:21:C3:BB:24:45:43:0B:6A:3D:77:90:33:34:A1:3
 ```
 
 Paste the value after `=`. The pin is stored as exactly 64 hex characters: the
-parser accepts an optional `sha256 Fingerprint=` label, upper or lower case, and
-colons, spaces or hyphens between the bytes. Anything else is refused with the
+parser accepts an optional `sha256 Fingerprint=` or `SHA256:` label, upper or
+lower case, and colons, spaces, hyphens or nothing between the bytes. Anything else is refused with the
 reason — including a 40-character SHA-1 fingerprint, which can never match, and
 a value of the wrong length — rather than silently repaired into something that
 might verify the wrong certificate. Port 9997 serves the same certificate; if

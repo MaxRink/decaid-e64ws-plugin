@@ -291,7 +291,7 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
   // keeps that message and its code, adds a fixed classification, and states
   // what was expected and what to do next. Nothing here may echo a token, a
   // password, an auth header or a certificate body.
-  const PLUGIN_VERSION = "0.8.1"; // Keep in step with manifest.json; a test enforces it.
+  const PLUGIN_VERSION = "0.8.2"; // Keep in step with manifest.json; a test enforces it.
   const DIAG_STEPS_MAX = 24, DIAG_TEXT_MAX = 600, DIAG_MESSAGE_MAX = 1200, CERT_PROBE_MS = 4000;
   // What the plugin sends and what a host that implements the option compares.
   // This host build drops unknown fetch options (plugin_manager._performFetch
@@ -311,8 +311,10 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     const clean = typeof hex === "string" ? hex.replace(/[^0-9a-f]/gi, "").toUpperCase() : "";
     return clean ? clean.replace(/(..)(?!$)/g, "$1:") : "";
   }
-  // One parser for the settings, the setup page and the docs: "the value after
-  // sha256 Fingerprint=" with optional colons, spaces or hyphens and any case.
+  // One parser for the settings, the setup page and the docs: 32 bytes of hex,
+  // any case, with optional colons, spaces or hyphens and an optional
+  // "sha256 Fingerprint=" (openssl) or "SHA256:" prefix. The setup page never
+  // normalises a pin itself; it stores what this returns.
   // Anything else is refused with the reason; the pin is never repaired into
   // something that might verify the wrong certificate.
   function parseFingerprint(value) {
@@ -322,11 +324,11 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     if (label && label[1].toUpperCase() !== "SHA256") {
       return {ok: false, reason: "is labelled " + label[1].toUpperCase() + "; certSha256 needs the SHA-256, not SHA-1, fingerprint (pass -sha256 to openssl)"};
     }
-    const hex = raw.replace(/^sha256\s*fingerprint\s*[:=]\s*/i, "").replace(/[:\s-]/g, "").toLowerCase();
+    const hex = raw.replace(/^sha-?256(?:\s*fingerprint)?\s*[:=]\s*/i, "").replace(/[:\s-]/g, "").toLowerCase();
     if (!hex) return {ok: false, reason: "is empty"};
-    if (!/^[0-9a-f]+$/.test(hex)) return {ok: false, reason: "has characters that are not hex; paste only the value after \"sha256 Fingerprint=\""};
+    if (!/^[0-9a-f]+$/.test(hex)) return {ok: false, reason: "has characters that are not hex; a SHA-256 fingerprint is 64 hex characters (32 bytes), optionally after \"sha256 Fingerprint=\" or \"SHA256:\""};
     if (hex.length === 40) return {ok: false, reason: "is 40 hex characters, which is a SHA-1 fingerprint; the pin needs the SHA-256 (pass -sha256 to openssl)"};
-    if (hex.length !== 64) return {ok: false, reason: "is " + hex.length + " hex characters after removing colons, spaces and hyphens; the pin needs 64 hex characters"};
+    if (hex.length !== 64) return {ok: false, reason: "is " + hex.length + " hex characters after removing colons, spaces and hyphens; the pin needs 64 hex characters (32 bytes)"};
     return {ok: true, hex, grouped: fingerprintGroups(hex)};
   }
   function escapeRegExp(value) {
@@ -1805,7 +1807,7 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     if (name.length > 128) fields.name = "The name must be at most 128 characters.";
     if (draft.certSha256 !== undefined && draft.certSha256 !== null && draft.certSha256 !== "") {
       const parsed = parseFingerprint(draft.certSha256);
-      if (!parsed.ok) fields.certSha256 = "certSha256 " + parsed.reason + ". Paste only the value after \"sha256 Fingerprint=\"; the pin needs 64 hex characters.";
+      if (!parsed.ok) fields.certSha256 = "certSha256 " + parsed.reason + ".";
     }
     return fields;
   }
@@ -1990,6 +1992,12 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
   <div class="pu-actions"><button type="button" class="pu-btn" id="save">Save</button></div>
   <div id="saveOut" class="pu-alert" hidden aria-live="polite"></div>
 </section>
+<section id="closed" hidden>
+  <h2>Setup closed</h2>
+  <p id="closedText"></p>
+  <p class="pu-hint">Close this page with Decaid's or the browser's close or back button.</p>
+  <div class="pu-actions"><button type="button" class="pu-btn pu-secondary" id="restart">Start again</button></div>
+</section>
 <div class="pu-actions pu-sticky"><button type="button" class="pu-btn pu-secondary" data-pu-back>Back</button><button type="button" class="pu-btn" data-pu-next>Next</button></div>`,
 SETUP_SCRIPT);
   }
@@ -1997,7 +2005,7 @@ SETUP_SCRIPT);
 pu.init({fit: true});
 const base = location.pathname.replace(/\\/[^/]*$/, "");
 const $ = (id) => document.getElementById(id);
-const state = {certSha256: null, offered: null, previousHost: null, passwordSet: false, instanceId: "e64", loginOk: false, control: null, reached: null};
+const state = {certSha256: null, offered: null, previousHost: null, passwordSet: false, instanceId: "e64", loginOk: false, control: null, reached: null, saved: false};
 const say = (el, kind, text) => { el.hidden = !text; el.className = "pu-alert pu-" + kind; el.textContent = text || ""; };
 const post = (body) => pu.api(base + "/setup", {method: "POST", body}).catch((e) => e.data || {result: "error", message: String(e.message)});
 async function load() {
@@ -2009,7 +2017,9 @@ async function load() {
       state.instanceId = row.id; state.previousHost = row.host;
       $("host").value = row.host || ""; $("name").value = row.name || "${DEFAULT_INSTANCE_NAME}";
       $("port").value = row.port || 9997; $("restPort").value = row.restPort || 443;
-      if (row.certSha256) state.certSha256 = row.certSha256.replace(/:/g, "").toLowerCase();
+      // The plugin's parser, not a second one here: a saved pin may carry the
+      // openssl label or spaces, which a local replace would keep or mangle.
+      if (row.certSha256) state.certSha256 = (await post({action: "validate", host: row.host || "", certSha256: row.certSha256})).certSha256 || null;
     }
     state.passwordSet = Boolean(settings.PasswordsJson && settings.PasswordsJson.isSet);
     const owner = document.querySelector('input[name=owner][value="' + (settings.AdjustmentOwner || "off") + '"]');
@@ -2075,7 +2085,19 @@ $("host").addEventListener("input", passwordHint);
 for (const [field, out] of [["host", "hostOut"], ["port", "hostOut"], ["restPort", "hostOut"], ["name", "hostOut"]]) {
   $(field).addEventListener("change", () => { checkField(field, out); });
 }
-$("paste").addEventListener("change", () => { checkField("certSha256", "certOut"); });
+// A new paste replaces any earlier trust and needs its own confirmation.
+$("paste").addEventListener("input", () => {
+  if (!state.offered) state.certSha256 = null;
+  delete $("trust").dataset.confirm; $("trust").textContent = "Trust this grinder";
+});
+// A well-formed value replaces the probe's failure message, so a valid
+// fingerprint never looks rejected; the next step is to trust it.
+$("paste").addEventListener("change", async () => {
+  if (!$("paste").value.trim()) return;
+  const ok = await checkField("certSha256", "certOut");
+  // A Trust tap that answered meanwhile has the newer message.
+  if (ok && !$("trust").dataset.confirm && !state.certSha256) say($("certOut"), "warn", "Fingerprint is valid. Tap Trust this grinder to use it.");
+});
 $("test").addEventListener("click", async () => {
   const result = await post({action: "test-login", ...target(), certSha256: state.certSha256, password: $("password").value});
   state.loginOk = result.result === "accepted";
@@ -2122,7 +2144,10 @@ pu.wizard($("page"), async (index) => {
     if (["dns", "refused", "unreachable", "timeout"].includes(state.reached)) { say($("hostOut"), "error", $("certOut").textContent); return false; }
     return true;
   }
-  if (index === 2 && !state.certSha256) { say($("certOut"), "error", "Trust the certificate to continue: paste its fingerprint, then tap Trust."); return false; }
+  if (index === 2 && !state.certSha256) {
+    say($("certOut"), "error", $("trust").dataset.confirm ? "Tap Trust anyway to use this fingerprint." : "Trust the certificate to continue: paste its fingerprint, then tap Trust.");
+    return false;
+  }
   if (index === 3 && !$("password").value && !(state.passwordSet && !hostChanged())) { say($("pwOut"), "error", "Enter the Owner password."); return false; }
   if (index === 5) summary();
   return true;
@@ -2133,7 +2158,7 @@ $("save").addEventListener("click", async () => {
   if (check.errors && check.errors.length) return say($("saveOut"), "error", check.errors[0]);
   try { await pu.api(base + "/settings", {method: "POST", body: settings}); }
   catch (e) { return say($("saveOut"), "error", e.status === 401 ? "Finish this in Decaid: extension protection is on." : "Saving failed: " + e.message); }
-  $("password").value = "";
+  $("password").value = ""; state.saved = true;
   say($("saveOut"), "warn", "Saved. Connecting…");
   const started = Date.now();
   const poll = async () => {
@@ -2150,6 +2175,22 @@ $("save").addEventListener("click", async () => {
   };
   setTimeout(poll, 1000);
 });
+// pu.done() closes Decaid's sheet or a frame. A page opened straight in a
+// browser view (how upstream Decaid opens it) or a browser tab has nothing to
+// go back to, so the assistant would stay. Then Done ends it here instead.
+// Leaving never saves: settings are written only by Save on the last step.
+function closed() {
+  $("password").value = "";
+  document.querySelectorAll("[data-pu-step], [data-pu-stepper], .pu-sticky, [data-pu-done]").forEach((el) => { el.hidden = true; });
+  $("closedText").textContent = state.saved ? "Your settings were saved." : "Nothing was saved. Your previous settings are unchanged.";
+  $("closed").hidden = false; pu.size();
+}
+document.querySelector("[data-pu-done]").addEventListener("click", () => {
+  let left = false;
+  addEventListener("pagehide", () => { left = true; }, {once: true});
+  setTimeout(() => { if (!left) closed(); }, 600);
+});
+$("restart").addEventListener("click", () => { location.reload(); });
 load();
 `;
   function instancePicker(registered, query) {

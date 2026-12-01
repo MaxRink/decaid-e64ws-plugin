@@ -31,8 +31,9 @@ openssl s_client -connect <grinder-ip>:443 </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256
 ```
 
-Use the value after `sha256 Fingerprint=`. Colons, spaces and hyphens between
-the bytes are allowed and case does not matter; a `-sha1` value is rejected
+Use the value after `sha256 Fingerprint=` (the whole line, or a `SHA256:`
+prefix, is accepted too). Colons, spaces, hyphens or nothing between the bytes
+are allowed and case does not matter; a `-sha1` value is rejected
 with a message saying so, because only a SHA-256 can match. Anything that is not
 64 hex characters is refused with the reason instead of being repaired. Port
 9997 serves the same certificate. Example only; use the value from
