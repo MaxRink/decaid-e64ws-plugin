@@ -138,8 +138,14 @@ Every E64 serves the **same** self-signed certificate. When the assistant can
 reach the grinder and pin that certificate it says **Recognised** and shows the
 fingerprint — one tap on **Trust this grinder** is enough, and this is the
 normal case. A certificate it cannot recognise (firmware change, or the grinder
-did not answer) has to be pasted and confirmed; that path exists because a pin
-that silently accepts anything would be worthless.
+did not answer) has to be pasted and confirmed: the assistant says when the
+pasted value is valid, then **Trust this grinder** and **Trust anyway**. That
+path exists because a pin that silently accepts anything would be worthless.
+
+**Done** leaves the assistant from any step, also when a step failed. It saves
+nothing; only **Save** on the last step writes settings. Where the page cannot
+close itself (a browser view or tab), it shows "Setup closed" instead; close
+the view with Decaid's or the browser's close or back button.
 
 What the pin does and does not prove — "an E64 certificate", not "your E64" —
 is in [`CERTIFICATE_TRUST.md`](CERTIFICATE_TRUST.md). Do not install the

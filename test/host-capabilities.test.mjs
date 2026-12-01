@@ -77,22 +77,75 @@ test('upstream host: the upstream artefact reports its channel and disables pinn
   } finally { await loaded.plugin.onUnload(); }
 });
 
-test('upstream host: the setup wizard refuses to claim a certificate it cannot verify', async () => {
+test('upstream host: the setup wizard refuses to claim a certificate it cannot verify, and still names the stage', async () => {
   const loaded = await loadPlugin({channel: 'upstream', kind: 'upstream', settings: settings()});
   try {
-    const response = await loaded.plugin.handleHttpRequest({
-      endpoint: 'setup', method: 'POST', query: {}, body: {action: 'probe-cert', host: HOST},
-    });
-    const body = JSON.parse(response.body);
+    const setup = async (body) => JSON.parse((await loaded.plugin.handleHttpRequest({endpoint: 'setup', method: 'POST', query: {}, body})).body);
     const documented = (await status(loaded)).capabilities.messages.tlsPin;
-    assert.deepEqual([response.status, body.recognised, body.pinning, body.message], [200, false, false, documented]);
-    assert.match(body.message, FORK_NAME);
-    // The login probe says the same thing instead of reporting "unreachable".
-    const login = await loaded.plugin.handleHttpRequest({
-      endpoint: 'setup', method: 'POST', query: {}, body: {action: 'test-login', host: HOST, certSha256: PIN, password: 'pw'},
-    });
-    assert.deepEqual([JSON.parse(login.body).result, JSON.parse(login.body).message], ['no-pinning', documented]);
+    const probe = await setup({action: 'probe-cert', host: HOST});
+    assert.deepEqual([probe.recognised, probe.pinning, probe.reason], [false, false, 'pin-unsupported']);
+    // The documented sentence first, then what the host's own check reported.
+    assert.equal(probe.message.startsWith(documented), true);
+    assert.match(probe.message, /self signed certificate.*this Decaid build cannot pin.*CERTIFICATE_TRUST\.md/);
+    for (const call of loaded.state.fetch) assert.equal(Object.hasOwn(call.init, 'tlsPinSha256'), false, 'the probe sends no pin');
+    // The login test names the stage instead of a blanket "cannot pin".
+    const login = await setup({action: 'test-login', host: HOST, certSha256: PIN, password: 'pw-secret'});
+    assert.equal(login.result, 'certificate');
+    assert.match(login.message, /Expected a certificate the host's platform trusts; this Decaid build cannot pin, so certSha256 AA:AA/);
+    assert.match(login.message, /Next: certificate verification failed in the host; this Decaid build cannot pin/);
+    assert.equal(JSON.stringify(login).includes('pw-secret'), false, 'the password is never echoed');
+    // An unreachable grinder stops at its own stage, as on the fork.
+    loaded.state.fetchOnlyProbe = () => true;
+    const down = await setup({action: 'probe-cert', host: HOST});
+    assert.deepEqual([down.recognised, down.reason], [false, 'refused']);
+    assert.match(down.message, /192\.168\.200\.103:443/);
   } finally { await loaded.plugin.onUnload(); }
+});
+
+// #34: the stage-by-stage report a failed connect gives, on the upstream channel.
+// Distinct secrets, so the redaction checks cannot match a field name.
+const secretTokens = (base) => (extra) => ({...base(extra), ...(base === settings ? {TokensJson: JSON.stringify({one: {host: HOST, token: 'tok-9f3e-secret'}})} : {PasswordsJson: JSON.stringify({one: {host: HOST, password: 'pw-7c1d-secret'}})})});
+const report = async (loaded) => {
+  const read = async (query) => JSON.parse((await loaded.plugin.handleHttpRequest({endpoint: 'e64-diagnostics', method: 'GET',
+    query: {deviceId: 'plugin:mahlkoenig-e64.reaplugin:e64:one', ...query}})).body);
+  return {connection: await read({read: 'connection'}), bundle: await read({read: 'diagnostics'}), stages: await read({read: 'stages', verbose: '1'})};
+};
+
+test('upstream host: a TLS verification failure gets the stage report, and says this build cannot pin', async () => {
+  for (const [label, base] of [['login', minting], ['websocket', settings]]) {
+    const loaded = await loadPlugin({channel: 'upstream', kind: 'upstream', settings: secretTokens(base)({certSha256: PIN})});
+    try {
+      await assert.rejects(connect(loaded), /E64 connection failed at TLS certificate verification\./);
+      const {connection, bundle, stages} = await report(loaded);
+      assert.equal(connection.diagnosis.stage, 'certificate', label);
+      assert.match(connection.diagnosis.observed, /CERTIFICATE_VERIFY_FAILED: self signed certificate/, 'what the host reported');
+      assert.match(connection.diagnosis.next, /certificate verification failed in the host; this Decaid build cannot pin.*CERTIFICATE_TRUST\.md/);
+      assert.match(connection.diagnosis.expected, /cannot pin, so certSha256 AA:AA/);
+      assert.deepEqual([bundle.tls.pinned, bundle.error.class, bundle.lastFailure.class], [false, 'certificate', 'certificate']);
+      assert.match(bundle.tls.enforcedByHost, /cannot pin/);
+      assert.match(stages.lines.join('\n'), /(token|websocket) failed \(certificate\)/);
+      const notice = loaded.state.notices.find((value) => value.id === 'connect-one');
+      assert.match(notice.message, /connection failed at TLS certificate verification.*this Decaid build cannot pin/);
+      assert.equal(JSON.stringify([connection, bundle, stages, loaded.state.notices]).match(/pw-7c1d-secret|tok-9f3e-secret/g), null, 'no password or token');
+    } finally { await loaded.plugin.onUnload(); }
+  }
+});
+
+test('upstream host: a connect failure gets the same stage report as on the fork', async () => {
+  for (const channel of ['upstream', 'fork']) {
+    const loaded = await loadPlugin({channel, kind: channel, settings: secretTokens(settings)({certSha256: PIN}), presented: PIN});
+    loaded.transport.open = async () => { throw Object.assign(new Error('SocketException: Connection refused (OS Error: Connection refused, errno = 111), address = 192.168.200.103, port = 9997'), {code: 'ECONNREFUSED'}); };
+    try {
+      await assert.rejects(connect(loaded), /E64 connection failed at TCP connect \(connection refused\)\./);
+      const {connection, bundle, stages} = await report(loaded);
+      assert.equal(connection.diagnosis.stage, 'refused', channel);
+      assert.match(connection.diagnosis.expected, /192\.168\.200\.103:9997/);
+      assert.match(connection.diagnosis.observed, /Connection refused/);
+      assert.equal(bundle.error.class, 'refused');
+      assert.match(stages.lines.join('\n'), /websocket failed \(refused\)[\s\S]*last error: refused .*\[code: ECONNREFUSED\]/);
+      assert.equal(JSON.stringify([connection, bundle, stages, loaded.state.notices]).includes('tok-9f3e-secret'), false, 'no token');
+    } finally { await loaded.plugin.onUnload(); }
+  }
 });
 
 test('upstream host: a dropped responseType degrades with the documented sentence, not silence', async () => {

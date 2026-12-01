@@ -143,8 +143,8 @@ sha256 Fingerprint=91:B4:12:EE:01:4F:21:C3:BB:24:45:43:0B:6A:3D:77:90:33:34:A1:3
 ```
 
 Paste the value after `=`. The pin is stored as exactly 64 hex characters: the
-parser accepts an optional `sha256 Fingerprint=` label, upper or lower case, and
-colons, spaces or hyphens between the bytes. Anything else is refused with the
+parser accepts an optional `sha256 Fingerprint=` or `SHA256:` label, upper or
+lower case, and colons, spaces, hyphens or nothing between the bytes. Anything else is refused with the
 reason — including a 40-character SHA-1 fingerprint, which can never match, and
 a value of the wrong length — rather than silently repaired into something that
 might verify the wrong certificate. Port 9997 serves the same certificate; if
@@ -291,6 +291,15 @@ you. Paste it whole; it is the most useful thing in a report.
   `tls.hostPinSupport` (`unknown`, `honoured` or `ignored`) and
   `tls.enforcedByHost`, and the setup assistant distinguishes "not a pin the host
   honoured" from "a different certificate".
+
+Both release channels report the same stages: DNS, TCP connect, TLS handshake,
+certificate verification, pin, WebSocket upgrade and login, each with what the
+host reported (redacted). The one stage the upstream channel cannot report is
+the pin, because that build never sends one: there a certificate failure reads
+"certificate verification failed in the host; this Decaid build cannot pin",
+`tls.pinned` is `false` and `tls.enforcedByHost` says `not enforced`. The setup
+assistant still checks that the grinder is reachable and runs the login test on
+both channels.
 - **The password is bound to the address.** Changing `host` in `InstancesJson`
   makes the plugin refuse the stored `PasswordsJson` entry, on purpose.
   Re-enter the password for the new address.

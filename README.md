@@ -366,7 +366,10 @@ certificate.** The Decaid builds inspected for this change forward only `url`,
 `method`, `headers` and `body` from a plugin `fetch()` (`_performFetch` in
 `plugin_manager.dart`), so they drop the option and validation falls back to the
 platform store — the setup assistant detects exactly that and reports
-`pin-unsupported`, and `?read=diagnostics` reports `tls.enforcedByHost`. Without
+`pin-unsupported`, and `?read=diagnostics` reports `tls.enforcedByHost`. A
+connect failure is reported stage by stage on both release channels; on a build
+that cannot pin, a certificate failure says so instead of naming a pin that was
+never checked. Without
 `certSha256` the plugin uses the host's platform trust store and does not bypass
 TLS.
 The E64 serves the same certificate on every unit, with its private key in the
@@ -481,7 +484,7 @@ See [docs/XENIA_MODE.md](docs/XENIA_MODE.md).
 
 ## Installation
 
-Version 0.8.1 requires a Decaid build containing the read-only Grinder observation
+Version 0.8.2 requires a Decaid build containing the read-only Grinder observation
 contract from #973 and the plugin `notifications` permission (#1003), and tracks upstream Decaid
 `main` (verified against `1d74fbf7` on 2026-11-23), in addition to runtime-v2 and validated device
 surfaces. `certSha256` pinning needs a host with `tlsPinSha256` support; older hosts ignore it. The stable `0.8.8` release has not been

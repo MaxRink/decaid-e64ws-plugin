@@ -16,6 +16,11 @@ function createPlugin(host) {
       + "so it connects without pinning.",
     base64: "The machine-log ZIP needs a Decaid build with responseType base64, which only "
       + FORK_BUILD_NAME + " provides, so this build reads logs only through the Local API.",
+    // What a certificate failure means on a build that cannot pin: the host's
+    // platform check and the pin stage are one and the same there.
+    noPin: "certificate verification failed in the host; this Decaid build cannot pin (it ignores tlsPinSha256), "
+      + "so certSha256 is not checked and a pin mismatch cannot be told apart from the platform's own certificate check. "
+      + "The E64's self-signed certificate verifies only on " + FORK_BUILD_NAME + "; see docs/CERTIFICATE_TRUST.md",
     setup: "No Decaid build renders a plugin setup surface; open /api/v1/plugins/mahlkoenig-e64.reaplugin/setup "
       + "directly, or use the plugin settings dialog."
   };
@@ -291,7 +296,7 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
   // keeps that message and its code, adds a fixed classification, and states
   // what was expected and what to do next. Nothing here may echo a token, a
   // password, an auth header or a certificate body.
-  const PLUGIN_VERSION = "0.8.1"; // Keep in step with manifest.json; a test enforces it.
+  const PLUGIN_VERSION = "0.8.2"; // Keep in step with manifest.json; a test enforces it.
   const DIAG_STEPS_MAX = 24, DIAG_TEXT_MAX = 600, DIAG_MESSAGE_MAX = 1200, CERT_PROBE_MS = 4000;
   // What the plugin sends and what a host that implements the option compares.
   // This host build drops unknown fetch options (plugin_manager._performFetch
@@ -311,8 +316,10 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     const clean = typeof hex === "string" ? hex.replace(/[^0-9a-f]/gi, "").toUpperCase() : "";
     return clean ? clean.replace(/(..)(?!$)/g, "$1:") : "";
   }
-  // One parser for the settings, the setup page and the docs: "the value after
-  // sha256 Fingerprint=" with optional colons, spaces or hyphens and any case.
+  // One parser for the settings, the setup page and the docs: 32 bytes of hex,
+  // any case, with optional colons, spaces or hyphens and an optional
+  // "sha256 Fingerprint=" (openssl) or "SHA256:" prefix. The setup page never
+  // normalises a pin itself; it stores what this returns.
   // Anything else is refused with the reason; the pin is never repaired into
   // something that might verify the wrong certificate.
   function parseFingerprint(value) {
@@ -322,11 +329,11 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     if (label && label[1].toUpperCase() !== "SHA256") {
       return {ok: false, reason: "is labelled " + label[1].toUpperCase() + "; certSha256 needs the SHA-256, not SHA-1, fingerprint (pass -sha256 to openssl)"};
     }
-    const hex = raw.replace(/^sha256\s*fingerprint\s*[:=]\s*/i, "").replace(/[:\s-]/g, "").toLowerCase();
+    const hex = raw.replace(/^sha-?256(?:\s*fingerprint)?\s*[:=]\s*/i, "").replace(/[:\s-]/g, "").toLowerCase();
     if (!hex) return {ok: false, reason: "is empty"};
-    if (!/^[0-9a-f]+$/.test(hex)) return {ok: false, reason: "has characters that are not hex; paste only the value after \"sha256 Fingerprint=\""};
+    if (!/^[0-9a-f]+$/.test(hex)) return {ok: false, reason: "has characters that are not hex; a SHA-256 fingerprint is 64 hex characters (32 bytes), optionally after \"sha256 Fingerprint=\" or \"SHA256:\""};
     if (hex.length === 40) return {ok: false, reason: "is 40 hex characters, which is a SHA-1 fingerprint; the pin needs the SHA-256 (pass -sha256 to openssl)"};
-    if (hex.length !== 64) return {ok: false, reason: "is " + hex.length + " hex characters after removing colons, spaces and hyphens; the pin needs 64 hex characters"};
+    if (hex.length !== 64) return {ok: false, reason: "is " + hex.length + " hex characters after removing colons, spaces and hyphens; the pin needs 64 hex characters (32 bytes)"};
     return {ok: true, hex, grouped: fingerprintGroups(hex)};
   }
   function escapeRegExp(value) {
@@ -402,7 +409,8 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     if (has("certificate_verify_failed", "certificate verify failed", "self signed", "self-signed", "unable to verify", "certificate has expired", "hostname mismatch", "unknown ca", "bad certificate", "cert_")) {
       return result("certificate", expectedPin(config),
         "verification of the grinder's certificate failed (" + detail + ")",
-        "run " + fingerprintCommand(config) + " and pin that value in certSha256; a host without tlsPinSha256 support ignores the pin and falls back to platform validation");
+        pinRefused() ? GATED.noPin
+          : "run " + fingerprintCommand(config) + " and pin that value in certSha256; a host without tlsPinSha256 support ignores the pin and falls back to platform validation");
     }
     if (has("handshakeexception", "handshake failed", "handshake error", "tls alert", "ssl_error", "sslexception", "wrong version number", "protocol version", "certificate required")) {
       return result("tls", "a TLS handshake before the request is sent",
@@ -467,13 +475,14 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
       instance: {name: config.name, host: config.host, port: config.port, scheme: config.scheme, restPort: config.restPort,
         pollMs: config.pollMs, connected: Boolean(instance.connected), tokenSource: instance.tokenSource,
         mintTokens: Boolean(config.mintTokens), staticToken: Boolean(config.staticToken)},
-      tls: {pinned: Boolean(config.certSha256), expectedFingerprint: config.certSha256 ? fingerprintGroups(config.certSha256) : null,
+      tls: {pinned: Boolean(config.certSha256) && !pinRefused(), expectedFingerprint: config.certSha256 ? fingerprintGroups(config.certSha256) : null,
         observedFingerprint: instance.diag.observedFingerprint ? fingerprintGroups(instance.diag.observedFingerprint) : null,
         observedSource: instance.diag.observedFingerprint ? "confirmed by an enforced tlsPinSha256 probe" : "not exposed by the host transport; run the openssl command in docs/TROUBLESHOOTING.md",
         comparison: PIN_COMPARISON, hostPinSupport: instance.diag.hostPinSupport || "unknown",
         // "unknown" until the setup probe or a classified failure proves one way
         // or the other; the plugin cannot inspect the host's trust decision.
-        enforcedByHost: instance.diag.hostPinSupport === "honoured" ? "enforced"
+        enforcedByHost: pinRefused() ? "not enforced: this Decaid build cannot pin, see docs/CERTIFICATE_TRUST.md"
+          : instance.diag.hostPinSupport === "honoured" ? "enforced"
           : instance.diag.hostPinSupport === "ignored" ? "not enforced" : "unknown (this host build may drop tlsPinSha256)",
         certificateBody: "redacted, never included"},
       fingerprintCommand: fingerprintCommand(config),
@@ -502,6 +511,10 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
   }
   // The expected value for the two stages where the certificate is the subject.
   function expectedPin(config) {
+    if (pinRefused()) {
+      return "a certificate the host's platform trusts; this Decaid build cannot pin" +
+        (config && config.certSha256 ? ", so certSha256 " + fingerprintGroups(config.certSha256) + " is not enforced" : "");
+    }
     return config && config.certSha256
       ? "leaf SHA-256 fingerprint " + fingerprintGroups(config.certSha256) + " via certSha256"
       : "a certificate this host trusts, or the grinder's SHA-256 fingerprint in certSha256 (none is pinned)";
@@ -1805,7 +1818,7 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     if (name.length > 128) fields.name = "The name must be at most 128 characters.";
     if (draft.certSha256 !== undefined && draft.certSha256 !== null && draft.certSha256 !== "") {
       const parsed = parseFingerprint(draft.certSha256);
-      if (!parsed.ok) fields.certSha256 = "certSha256 " + parsed.reason + ". Paste only the value after \"sha256 Fingerprint=\"; the pin needs 64 hex characters.";
+      if (!parsed.ok) fields.certSha256 = "certSha256 " + parsed.reason + ".";
     }
     return fields;
   }
@@ -1822,17 +1835,26 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
       if (pinSupport) instance.diag.hostPinSupport = pinSupport;
       if (observed) instance.diag.observedFingerprint = observed;
     };
-    if (pinRefused()) {
-      // Asking a host that cannot pin is worse than useless: it accepts any
-      // certificate, so a "recognised" answer would be a promise we cannot keep.
-      return {recognised: false, pinning: false, reason: "pin-unsupported", message: GATED.tlsPin};
-    }
     const attempt = async (pin) => {
       try {
-        await fetchWithTimeout(restUrl(target, "ping"), {method: "GET", tlsPinSha256: pin}, CERT_PROBE_MS);
+        // The probe's pins are its own test values; without one it sends none.
+        const init = {method: "GET"};
+        if (pin) init.tlsPinSha256 = pin;
+        await fetchWithTimeout(restUrl(target, "ping"), init, CERT_PROBE_MS);
         return {ok: true};
       } catch (error) { return {ok: false, failure: classifyFailure(error, "cert", {...target, certSha256: pin})}; }
     };
+    if (pinRefused()) {
+      // No answer from a host that cannot pin names the certificate, so nothing
+      // is "recognised". The same credential-free ping, without a pin, still
+      // tells an unreachable grinder from the host's own certificate check.
+      const reached = await attempt(null);
+      if (!reached.ok && ["dns", "refused", "unreachable", "timeout"].includes(reached.failure.stage)) {
+        return {recognised: false, reason: reached.failure.stage, message: failureSentence(reached.failure, [])};
+      }
+      return {recognised: false, pinning: false, reason: "pin-unsupported",
+        message: GATED.tlsPin + (reached.ok ? "" : " " + failureSentence(reached.failure, []))};
+    }
     const fleet = await attempt(FLEET_SHA256);
     if (fleet.ok) {
       // A host that ignores tlsPinSha256 accepts any certificate, so its
@@ -1888,9 +1910,9 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
         password = saved ? saved.config.password : "";
       }
       if (!password || password.length > 1024) return {status: 400, payload: {result: "no-password", fields: {password: "Enter the Owner password."}, message: "Enter the Owner password."}};
-      // The grinder serves a self-signed certificate, so this HTTPS login can only
-      // be verified with a pin. Say that instead of reporting "unreachable".
-      if (pinRefused()) return {status: 200, payload: {result: "no-pinning", message: GATED.tlsPin}};
+      // The same login connect() makes: pinned where the host can pin, otherwise
+      // checked by the host's platform alone, and a failure names its stage
+      // (a certificate failure says this build cannot pin).
       const secrets = [password];
       let response;
       try {
@@ -1990,6 +2012,12 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
   <div class="pu-actions"><button type="button" class="pu-btn" id="save">Save</button></div>
   <div id="saveOut" class="pu-alert" hidden aria-live="polite"></div>
 </section>
+<section id="closed" hidden>
+  <h2>Setup closed</h2>
+  <p id="closedText"></p>
+  <p class="pu-hint">Close this page with Decaid's or the browser's close or back button.</p>
+  <div class="pu-actions"><button type="button" class="pu-btn pu-secondary" id="restart">Start again</button></div>
+</section>
 <div class="pu-actions pu-sticky"><button type="button" class="pu-btn pu-secondary" data-pu-back>Back</button><button type="button" class="pu-btn" data-pu-next>Next</button></div>`,
 SETUP_SCRIPT);
   }
@@ -1997,7 +2025,7 @@ SETUP_SCRIPT);
 pu.init({fit: true});
 const base = location.pathname.replace(/\\/[^/]*$/, "");
 const $ = (id) => document.getElementById(id);
-const state = {certSha256: null, offered: null, previousHost: null, passwordSet: false, instanceId: "e64", loginOk: false, control: null, reached: null};
+const state = {certSha256: null, offered: null, previousHost: null, passwordSet: false, instanceId: "e64", loginOk: false, control: null, reached: null, saved: false};
 const say = (el, kind, text) => { el.hidden = !text; el.className = "pu-alert pu-" + kind; el.textContent = text || ""; };
 const post = (body) => pu.api(base + "/setup", {method: "POST", body}).catch((e) => e.data || {result: "error", message: String(e.message)});
 async function load() {
@@ -2009,7 +2037,9 @@ async function load() {
       state.instanceId = row.id; state.previousHost = row.host;
       $("host").value = row.host || ""; $("name").value = row.name || "${DEFAULT_INSTANCE_NAME}";
       $("port").value = row.port || 9997; $("restPort").value = row.restPort || 443;
-      if (row.certSha256) state.certSha256 = row.certSha256.replace(/:/g, "").toLowerCase();
+      // The plugin's parser, not a second one here: a saved pin may carry the
+      // openssl label or spaces, which a local replace would keep or mangle.
+      if (row.certSha256) state.certSha256 = (await post({action: "validate", host: row.host || "", certSha256: row.certSha256})).certSha256 || null;
     }
     state.passwordSet = Boolean(settings.PasswordsJson && settings.PasswordsJson.isSet);
     const owner = document.querySelector('input[name=owner][value="' + (settings.AdjustmentOwner || "off") + '"]');
@@ -2075,7 +2105,19 @@ $("host").addEventListener("input", passwordHint);
 for (const [field, out] of [["host", "hostOut"], ["port", "hostOut"], ["restPort", "hostOut"], ["name", "hostOut"]]) {
   $(field).addEventListener("change", () => { checkField(field, out); });
 }
-$("paste").addEventListener("change", () => { checkField("certSha256", "certOut"); });
+// A new paste replaces any earlier trust and needs its own confirmation.
+$("paste").addEventListener("input", () => {
+  if (!state.offered) state.certSha256 = null;
+  delete $("trust").dataset.confirm; $("trust").textContent = "Trust this grinder";
+});
+// A well-formed value replaces the probe's failure message, so a valid
+// fingerprint never looks rejected; the next step is to trust it.
+$("paste").addEventListener("change", async () => {
+  if (!$("paste").value.trim()) return;
+  const ok = await checkField("certSha256", "certOut");
+  // A Trust tap that answered meanwhile has the newer message.
+  if (ok && !$("trust").dataset.confirm && !state.certSha256) say($("certOut"), "warn", "Fingerprint is valid. Tap Trust this grinder to use it.");
+});
 $("test").addEventListener("click", async () => {
   const result = await post({action: "test-login", ...target(), certSha256: state.certSha256, password: $("password").value});
   state.loginOk = result.result === "accepted";
@@ -2122,7 +2164,10 @@ pu.wizard($("page"), async (index) => {
     if (["dns", "refused", "unreachable", "timeout"].includes(state.reached)) { say($("hostOut"), "error", $("certOut").textContent); return false; }
     return true;
   }
-  if (index === 2 && !state.certSha256) { say($("certOut"), "error", "Trust the certificate to continue: paste its fingerprint, then tap Trust."); return false; }
+  if (index === 2 && !state.certSha256) {
+    say($("certOut"), "error", $("trust").dataset.confirm ? "Tap Trust anyway to use this fingerprint." : "Trust the certificate to continue: paste its fingerprint, then tap Trust.");
+    return false;
+  }
   if (index === 3 && !$("password").value && !(state.passwordSet && !hostChanged())) { say($("pwOut"), "error", "Enter the Owner password."); return false; }
   if (index === 5) summary();
   return true;
@@ -2133,7 +2178,7 @@ $("save").addEventListener("click", async () => {
   if (check.errors && check.errors.length) return say($("saveOut"), "error", check.errors[0]);
   try { await pu.api(base + "/settings", {method: "POST", body: settings}); }
   catch (e) { return say($("saveOut"), "error", e.status === 401 ? "Finish this in Decaid: extension protection is on." : "Saving failed: " + e.message); }
-  $("password").value = "";
+  $("password").value = ""; state.saved = true;
   say($("saveOut"), "warn", "Saved. Connecting…");
   const started = Date.now();
   const poll = async () => {
@@ -2150,6 +2195,22 @@ $("save").addEventListener("click", async () => {
   };
   setTimeout(poll, 1000);
 });
+// pu.done() closes Decaid's sheet or a frame. A page opened straight in a
+// browser view (how upstream Decaid opens it) or a browser tab has nothing to
+// go back to, so the assistant would stay. Then Done ends it here instead.
+// Leaving never saves: settings are written only by Save on the last step.
+function closed() {
+  $("password").value = "";
+  document.querySelectorAll("[data-pu-step], [data-pu-stepper], .pu-sticky, [data-pu-done]").forEach((el) => { el.hidden = true; });
+  $("closedText").textContent = state.saved ? "Your settings were saved." : "Nothing was saved. Your previous settings are unchanged.";
+  $("closed").hidden = false; pu.size();
+}
+document.querySelector("[data-pu-done]").addEventListener("click", () => {
+  let left = false;
+  addEventListener("pagehide", () => { left = true; }, {once: true});
+  setTimeout(() => { if (!left) closed(); }, 600);
+});
+$("restart").addEventListener("click", () => { location.reload(); });
 load();
 `;
   function instancePicker(registered, query) {
@@ -2169,7 +2230,7 @@ load();
     const rows = [["Connected", instance.connected ? "yes" : "no"],
       ["Last failure", failure ? failure.stage + ": " + failureSentence(failure, instanceSecrets(instance)) : "–"],
       ["Staged steps", instance.diag.steps.length ? instance.diag.steps.map((step) => step.stage + (step.ms === undefined ? "" : " " + step.ms + " ms") + (step.ok ? " ok" : " failed")).join(", ") : "–"],
-      ["Fingerprint", instance.config.certSha256 ? fingerprintGroups(instance.config.certSha256) + (instance.diag.observedFingerprint ? " (confirmed by the host)" : " (not yet confirmed)") : "none pinned"],
+      ["Fingerprint", instance.config.certSha256 ? fingerprintGroups(instance.config.certSha256) + (pinRefused() ? " (not enforced: this Decaid build cannot pin)" : instance.diag.observedFingerprint ? " (confirmed by the host)" : " (not yet confirmed)") : "none pinned"],
       ["Display", instance.workflow.display === null ? "–" : instance.workflow.display + " µm"],
       ["Token", instance.tokenSource], ["Last login error", instance.lastMintError || "–"], ["Grinder record", inventory.status],
       ["Workflow", inventory.workflowLink || "–"], ["Grind log", instance.grindLog.status], ["Control", instance.control.debugMode],

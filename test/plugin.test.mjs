@@ -1926,7 +1926,10 @@ test('the diagnostics bundle is complete and contains no token, password, auth h
   assert.equal(bundle.plugin.version, JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version, 'the bundle reports the manifest version');
   assert.equal(typeof bundle.platform, 'string');
   assert.equal(bundle.instance.host, '127.0.0.1');
-  assert.equal(bundle.tls.pinned, true);
+  // This fetch stub accepts any pin, so the pin probe the failure triggered
+  // proved the host ignores it: the configured pin is reported, not claimed.
+  assert.equal(bundle.tls.pinned, false);
+  assert.match(bundle.tls.enforcedByHost, /cannot pin/);
   assert.equal(bundle.tls.expectedFingerprint, PIN);
   assert.match(bundle.tls.comparison, /SHA-256 of the leaf certificate DER/i);
   assert.ok(bundle.stages.length >= 2, 'the staged steps are bundled');
@@ -2057,6 +2060,43 @@ test('certSha256 accepts the openssl line and explains a SHA-1 or short value in
   ]) {
     await assert.rejects(async () => load({InstancesJson: one('127.0.0.1', {certSha256: value}), TokensJson: JSON.stringify({one: {host: '127.0.0.1', token: 't'}})}, {sent: [], events: []}), pattern);
   }
+});
+
+// #35: one parser for every place a pin enters, whatever form it was copied in.
+test('every certSha256 entry point takes the same fingerprint forms and refuses anything that is not 32 bytes', async () => {
+  // Each call is 10 s later, so the login test's rate limit never interferes.
+  let clock = 1_000_000;
+  class FakeDate extends Date { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return (clock += 10_000); } }
+  const upper = PIN_HEX.toUpperCase(), colonLower = PIN.toLowerCase();
+  const valid = [PIN_HEX, upper, PIN, colonLower, PIN.replace(/:/g, ' '), 'sha256 Fingerprint=' + PIN, 'SHA256 Fingerprint=' + PIN_HEX,
+    'SHA256:' + PIN_HEX, 'sha256:' + colonLower, 'SHA256:' + PIN, 'SHA-256: ' + upper];
+  let pinned = null;
+  const loaded = await load({}, {sent: [], events: []}, {Date: FakeDate}, async (_url, init) => { pinned = init.tlsPinSha256; return {ok: false, status: 400, headers: {get: () => null}, text: async () => ''}; });
+  const post = (body) => loaded.plugin.handleHttpRequest({endpoint: 'setup', method: 'POST', query: {}, body: {host: '192.168.1.40', ...body}}).then((r) => [r.status, JSON.parse(r.body)]);
+  for (const value of valid) {
+    assert.deepEqual((await post({action: 'validate', certSha256: value}))[1], {fields: {}, certSha256: PIN_HEX}, value);
+    pinned = null;
+    await post({action: 'test-login', certSha256: value, password: 'pw'});
+    assert.equal(pinned, PIN_HEX, 'test-login pins ' + value);
+    await assert.doesNotReject(async () => (await load({InstancesJson: one('127.0.0.1', {certSha256: value}), TokensJson: JSON.stringify({one: {host: '127.0.0.1', token: 't'}})}, {sent: [], events: []})).plugin.onUnload(), value);
+  }
+  for (const [value, pattern] of [
+    [PIN_HEX.slice(2), /62 hex characters.*64 hex characters \(32 bytes\)/],
+    [PIN_HEX + 'ab', /66 hex characters/],
+    ['SHA256:' + PIN_HEX.slice(1), /63 hex characters/],
+    [PIN.slice(0, -3), /62 hex characters/],
+    [PIN_HEX.slice(0, 40), /SHA-1 fingerprint/],
+    ['SHA256:', /is empty/],
+    [PIN_HEX.slice(1) + 'g', /not hex.*64 hex characters \(32 bytes\)/],
+  ]) {
+    const [status, body] = await post({action: 'validate', certSha256: value});
+    assert.equal(status, 200);
+    assert.match(body.fields.certSha256, pattern, value);
+    assert.equal(body.certSha256, undefined, 'an invalid pin is never handed back to the page');
+    assert.equal((await post({action: 'probe-cert', certSha256: value}))[0], 400, 'probe-cert refuses ' + value);
+    await assert.rejects(async () => load({InstancesJson: one('127.0.0.1', {certSha256: value}), TokensJson: JSON.stringify({one: {host: '127.0.0.1', token: 't'}})}, {sent: [], events: []}), pattern);
+  }
+  await loaded.plugin.onUnload();
 });
 
 // --- PR #19 review: the redaction guarantee has to survive hostile shapes ----
