@@ -58,8 +58,9 @@ platform validation, which fails for the self-signed certificate. Use one of
 the options below there. The setup assistant proves which case you are in: it
 probes with a pin that cannot match any certificate, so a host that accepts the
 probe is reported as `pin-unsupported` instead of naming a fingerprint it never
-verified. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for the stage-by-stage
-messages.
+verified, and a certificate failure there reads "certificate verification
+failed in the host; this Decaid build cannot pin". See
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md) for the stage-by-stage messages.
 
 ## Alternatives on an owner-controlled LAN
 

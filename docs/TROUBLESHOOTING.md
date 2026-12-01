@@ -291,6 +291,15 @@ you. Paste it whole; it is the most useful thing in a report.
   `tls.hostPinSupport` (`unknown`, `honoured` or `ignored`) and
   `tls.enforcedByHost`, and the setup assistant distinguishes "not a pin the host
   honoured" from "a different certificate".
+
+Both release channels report the same stages: DNS, TCP connect, TLS handshake,
+certificate verification, pin, WebSocket upgrade and login, each with what the
+host reported (redacted). The one stage the upstream channel cannot report is
+the pin, because that build never sends one: there a certificate failure reads
+"certificate verification failed in the host; this Decaid build cannot pin",
+`tls.pinned` is `false` and `tls.enforcedByHost` says `not enforced`. The setup
+assistant still checks that the grinder is reachable and runs the login test on
+both channels.
 - **The password is bound to the address.** Changing `host` in `InstancesJson`
   makes the plugin refuse the stored `PasswordsJson` entry, on purpose.
   Re-enter the password for the new address.

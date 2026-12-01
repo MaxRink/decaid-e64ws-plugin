@@ -7,8 +7,8 @@ describe a different build than the one it publishes.
 
 ## 0.8.2 — 2026-12-01
 
-A fix release for #35. No setting key moved; certificate pinning and both
-release channels behave as in 0.8.1.
+A fix release for #35 and #34. No setting key moved, and certificate pinning
+is unchanged on both release channels.
 
 - **Setup assistant, leaving:** **Done** leaves from every step, including a
   failed address or certificate step. A page with nothing to go back to (the
@@ -20,6 +20,14 @@ release channels behave as in 0.8.1.
   instead of leaving that message on screen, and **Next** before the second
   ("Trust anyway") tap says that tap is missing. A new paste needs its own
   confirmation.
+- **Upstream channel diagnostics (#34):** a failed connect reports the same
+  stages as on the fork channel. On a build that cannot pin, a certificate
+  failure says "certificate verification failed in the host; this Decaid build
+  cannot pin" instead of expecting a pin that was never sent and advising to
+  set it. The bundle no longer reports `tls.pinned: true` there. The setup
+  assistant checks reachability and runs the login test on that build as well,
+  with the stage that failed. Pinning itself is unchanged and the upstream
+  artefact still never sends `tlsPinSha256`.
 - **One fingerprint parser:** a `SHA256:` prefix is accepted wherever a pin is
   read, like `sha256 Fingerprint=`. The setup page no longer normalises a saved
   pin itself; it asks the plugin's parser. A value that is not 32 bytes of hex

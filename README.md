@@ -366,7 +366,10 @@ certificate.** The Decaid builds inspected for this change forward only `url`,
 `method`, `headers` and `body` from a plugin `fetch()` (`_performFetch` in
 `plugin_manager.dart`), so they drop the option and validation falls back to the
 platform store — the setup assistant detects exactly that and reports
-`pin-unsupported`, and `?read=diagnostics` reports `tls.enforcedByHost`. Without
+`pin-unsupported`, and `?read=diagnostics` reports `tls.enforcedByHost`. A
+connect failure is reported stage by stage on both release channels; on a build
+that cannot pin, a certificate failure says so instead of naming a pin that was
+never checked. Without
 `certSha256` the plugin uses the host's platform trust store and does not bypass
 TLS.
 The E64 serves the same certificate on every unit, with its private key in the

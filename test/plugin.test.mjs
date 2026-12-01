@@ -1926,7 +1926,10 @@ test('the diagnostics bundle is complete and contains no token, password, auth h
   assert.equal(bundle.plugin.version, JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version, 'the bundle reports the manifest version');
   assert.equal(typeof bundle.platform, 'string');
   assert.equal(bundle.instance.host, '127.0.0.1');
-  assert.equal(bundle.tls.pinned, true);
+  // This fetch stub accepts any pin, so the pin probe the failure triggered
+  // proved the host ignores it: the configured pin is reported, not claimed.
+  assert.equal(bundle.tls.pinned, false);
+  assert.match(bundle.tls.enforcedByHost, /cannot pin/);
   assert.equal(bundle.tls.expectedFingerprint, PIN);
   assert.match(bundle.tls.comparison, /SHA-256 of the leaf certificate DER/i);
   assert.ok(bundle.stages.length >= 2, 'the staged steps are bundled');

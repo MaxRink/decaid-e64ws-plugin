@@ -16,6 +16,11 @@ function createPlugin(host) {
       + "so it connects without pinning.",
     base64: "The machine-log ZIP needs a Decaid build with responseType base64, which only "
       + FORK_BUILD_NAME + " provides, so this build reads logs only through the Local API.",
+    // What a certificate failure means on a build that cannot pin: the host's
+    // platform check and the pin stage are one and the same there.
+    noPin: "certificate verification failed in the host; this Decaid build cannot pin (it ignores tlsPinSha256), "
+      + "so certSha256 is not checked and a pin mismatch cannot be told apart from the platform's own certificate check. "
+      + "The E64's self-signed certificate verifies only on " + FORK_BUILD_NAME + "; see docs/CERTIFICATE_TRUST.md",
     setup: "No Decaid build renders a plugin setup surface; open /api/v1/plugins/mahlkoenig-e64.reaplugin/setup "
       + "directly, or use the plugin settings dialog."
   };
@@ -404,7 +409,8 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
     if (has("certificate_verify_failed", "certificate verify failed", "self signed", "self-signed", "unable to verify", "certificate has expired", "hostname mismatch", "unknown ca", "bad certificate", "cert_")) {
       return result("certificate", expectedPin(config),
         "verification of the grinder's certificate failed (" + detail + ")",
-        "run " + fingerprintCommand(config) + " and pin that value in certSha256; a host without tlsPinSha256 support ignores the pin and falls back to platform validation");
+        pinRefused() ? GATED.noPin
+          : "run " + fingerprintCommand(config) + " and pin that value in certSha256; a host without tlsPinSha256 support ignores the pin and falls back to platform validation");
     }
     if (has("handshakeexception", "handshake failed", "handshake error", "tls alert", "ssl_error", "sslexception", "wrong version number", "protocol version", "certificate required")) {
       return result("tls", "a TLS handshake before the request is sent",
@@ -469,13 +475,14 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
       instance: {name: config.name, host: config.host, port: config.port, scheme: config.scheme, restPort: config.restPort,
         pollMs: config.pollMs, connected: Boolean(instance.connected), tokenSource: instance.tokenSource,
         mintTokens: Boolean(config.mintTokens), staticToken: Boolean(config.staticToken)},
-      tls: {pinned: Boolean(config.certSha256), expectedFingerprint: config.certSha256 ? fingerprintGroups(config.certSha256) : null,
+      tls: {pinned: Boolean(config.certSha256) && !pinRefused(), expectedFingerprint: config.certSha256 ? fingerprintGroups(config.certSha256) : null,
         observedFingerprint: instance.diag.observedFingerprint ? fingerprintGroups(instance.diag.observedFingerprint) : null,
         observedSource: instance.diag.observedFingerprint ? "confirmed by an enforced tlsPinSha256 probe" : "not exposed by the host transport; run the openssl command in docs/TROUBLESHOOTING.md",
         comparison: PIN_COMPARISON, hostPinSupport: instance.diag.hostPinSupport || "unknown",
         // "unknown" until the setup probe or a classified failure proves one way
         // or the other; the plugin cannot inspect the host's trust decision.
-        enforcedByHost: instance.diag.hostPinSupport === "honoured" ? "enforced"
+        enforcedByHost: pinRefused() ? "not enforced: this Decaid build cannot pin, see docs/CERTIFICATE_TRUST.md"
+          : instance.diag.hostPinSupport === "honoured" ? "enforced"
           : instance.diag.hostPinSupport === "ignored" ? "not enforced" : "unknown (this host build may drop tlsPinSha256)",
         certificateBody: "redacted, never included"},
       fingerprintCommand: fingerprintCommand(config),
@@ -504,6 +511,10 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
   }
   // The expected value for the two stages where the certificate is the subject.
   function expectedPin(config) {
+    if (pinRefused()) {
+      return "a certificate the host's platform trusts; this Decaid build cannot pin" +
+        (config && config.certSha256 ? ", so certSha256 " + fingerprintGroups(config.certSha256) + " is not enforced" : "");
+    }
     return config && config.certSha256
       ? "leaf SHA-256 fingerprint " + fingerprintGroups(config.certSha256) + " via certSha256"
       : "a certificate this host trusts, or the grinder's SHA-256 fingerprint in certSha256 (none is pinned)";
@@ -1824,17 +1835,26 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
       if (pinSupport) instance.diag.hostPinSupport = pinSupport;
       if (observed) instance.diag.observedFingerprint = observed;
     };
-    if (pinRefused()) {
-      // Asking a host that cannot pin is worse than useless: it accepts any
-      // certificate, so a "recognised" answer would be a promise we cannot keep.
-      return {recognised: false, pinning: false, reason: "pin-unsupported", message: GATED.tlsPin};
-    }
     const attempt = async (pin) => {
       try {
-        await fetchWithTimeout(restUrl(target, "ping"), {method: "GET", tlsPinSha256: pin}, CERT_PROBE_MS);
+        // The probe's pins are its own test values; without one it sends none.
+        const init = {method: "GET"};
+        if (pin) init.tlsPinSha256 = pin;
+        await fetchWithTimeout(restUrl(target, "ping"), init, CERT_PROBE_MS);
         return {ok: true};
       } catch (error) { return {ok: false, failure: classifyFailure(error, "cert", {...target, certSha256: pin})}; }
     };
+    if (pinRefused()) {
+      // No answer from a host that cannot pin names the certificate, so nothing
+      // is "recognised". The same credential-free ping, without a pin, still
+      // tells an unreachable grinder from the host's own certificate check.
+      const reached = await attempt(null);
+      if (!reached.ok && ["dns", "refused", "unreachable", "timeout"].includes(reached.failure.stage)) {
+        return {recognised: false, reason: reached.failure.stage, message: failureSentence(reached.failure, [])};
+      }
+      return {recognised: false, pinning: false, reason: "pin-unsupported",
+        message: GATED.tlsPin + (reached.ok ? "" : " " + failureSentence(reached.failure, []))};
+    }
     const fleet = await attempt(FLEET_SHA256);
     if (fleet.ok) {
       // A host that ignores tlsPinSha256 accepts any certificate, so its
@@ -1890,9 +1910,9 @@ const PLUGIN_UI = {"version":1,"sha256":{"css":"e725294a0884b0db871d778596bf065d
         password = saved ? saved.config.password : "";
       }
       if (!password || password.length > 1024) return {status: 400, payload: {result: "no-password", fields: {password: "Enter the Owner password."}, message: "Enter the Owner password."}};
-      // The grinder serves a self-signed certificate, so this HTTPS login can only
-      // be verified with a pin. Say that instead of reporting "unreachable".
-      if (pinRefused()) return {status: 200, payload: {result: "no-pinning", message: GATED.tlsPin}};
+      // The same login connect() makes: pinned where the host can pin, otherwise
+      // checked by the host's platform alone, and a failure names its stage
+      // (a certificate failure says this build cannot pin).
       const secrets = [password];
       let response;
       try {
@@ -2210,7 +2230,7 @@ load();
     const rows = [["Connected", instance.connected ? "yes" : "no"],
       ["Last failure", failure ? failure.stage + ": " + failureSentence(failure, instanceSecrets(instance)) : "–"],
       ["Staged steps", instance.diag.steps.length ? instance.diag.steps.map((step) => step.stage + (step.ms === undefined ? "" : " " + step.ms + " ms") + (step.ok ? " ok" : " failed")).join(", ") : "–"],
-      ["Fingerprint", instance.config.certSha256 ? fingerprintGroups(instance.config.certSha256) + (instance.diag.observedFingerprint ? " (confirmed by the host)" : " (not yet confirmed)") : "none pinned"],
+      ["Fingerprint", instance.config.certSha256 ? fingerprintGroups(instance.config.certSha256) + (pinRefused() ? " (not enforced: this Decaid build cannot pin)" : instance.diag.observedFingerprint ? " (confirmed by the host)" : " (not yet confirmed)") : "none pinned"],
       ["Display", instance.workflow.display === null ? "–" : instance.workflow.display + " µm"],
       ["Token", instance.tokenSource], ["Last login error", instance.lastMintError || "–"], ["Grinder record", inventory.status],
       ["Workflow", inventory.workflowLink || "–"], ["Grind log", instance.grindLog.status], ["Control", instance.control.debugMode],
