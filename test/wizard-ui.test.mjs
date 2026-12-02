@@ -245,6 +245,34 @@ test('Done leaves a failed setup without saving, even with nowhere to go back to
   } finally { grinderCert = FLEET; }
 });
 
+// Done while Next still awaits the certificate probe: the answer that arrives
+// after the close fallback must not move the closed assistant to the next step.
+test('Done stays closed when a slow certificate probe answers afterwards', async ({page}) => {
+  host.store.settings = {}; host.store.saves.length = 0; await host.reload();
+  await page.addInitScript(() => { history.back = () => {}; });
+  let probing;
+  const probed = new Promise((resolve) => { probing = resolve; });
+  await page.route(`**${base}/setup`, async (route) => {
+    if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'probe-cert') {
+      probing(); await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    await route.continue();
+  });
+  await page.goto(`${origin}${base}/setup`);
+  await page.locator('[data-pu-next]').click();
+  await page.locator('#host').fill('192.168.1.40');
+  await page.locator('[data-pu-next]').click();
+  await probed;
+  const answered = page.waitForResponse((response) => response.request().postData()?.includes('probe-cert'));
+  await page.locator('[data-pu-done]').click();
+  await expect(page.getByRole('heading', {name: 'Setup closed'})).toBeVisible();
+  await answered;
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => document.querySelectorAll('[data-pu-step]:not([hidden]), .pu-sticky:not([hidden])').length)).toBe(0);
+  await expect(page.getByRole('heading', {name: 'Setup closed'})).toBeVisible();
+  expect(host.store.saves).toEqual([]);
+});
+
 test('Done follows the page history when there is one, and saves nothing', async ({page}) => {
   host.store.settings = {}; host.store.saves.length = 0; await host.reload();
   await page.goto(`${origin}${base}/e64-diagnostics?ui=1`);
