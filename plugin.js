@@ -2150,7 +2150,7 @@ function summary() {
     ["Add to my grinders", s.PopulateGrinderRecord === "true" ? "yes" : "no"], ["Grinder control", s.AllowControl === "true" ? "allowed" : "off"]];
   $("summary").replaceChildren(...rows.map(([k, v]) => { const row = document.createElement("div"); row.className = "pu-row"; const a = document.createElement("b"); a.textContent = k; const b = document.createElement(k === "Certificate" ? "code" : "span"); if (k === "Certificate") b.className = "pu-code"; b.textContent = v; row.append(a, b); return row; }));
 }
-pu.wizard($("page"), async (index) => {
+async function nextStep(index) {
   if (index === 1) {
     const fields = (await post({action: "validate", ...target(), name: $("name").value.trim()})).fields || {};
     const invalid = Object.keys(fields).filter((name) => name !== "certSha256");
@@ -2171,7 +2171,10 @@ pu.wizard($("page"), async (index) => {
   if (index === 3 && !$("password").value && !(state.passwordSet && !hostChanged())) { say($("pwOut"), "error", "Enter the Owner password."); return false; }
   if (index === 5) summary();
   return true;
-});
+}
+// Every step change goes through here. Once Done has closed the assistant, a
+// step still awaiting the grinder must not reopen it when the grinder answers.
+pu.wizard($("page"), async (index) => (await nextStep(index)) && $("closed").hidden);
 $("save").addEventListener("click", async () => {
   const settings = draft();
   const check = await post({action: "check", settings: {...settings, PasswordsJson: typeof settings.PasswordsJson === "string" ? settings.PasswordsJson : JSON.stringify({[state.instanceId]: {host: target().host, password: "kept"}})}});
