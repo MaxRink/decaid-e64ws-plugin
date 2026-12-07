@@ -14,7 +14,7 @@
   },
   "license": "GPL-3.0-or-later",
   "devDependencies": {
-    "@playwright/test": "1.65.1"
+    "@playwright/test": "1.65.2"
   },
   "version": "0.8.2"
 }
