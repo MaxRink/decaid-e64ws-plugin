@@ -45,6 +45,8 @@ class _Store implements KeyValueStoreService {
   @override
   List<String> get namespaces => const [];
   @override
+  String namespaceIdentity(String namespace) => namespace;
+  @override
   Future<Map<String, Object>> getAll({String namespace = 'default'}) async =>
       Map.of(values);
 }
