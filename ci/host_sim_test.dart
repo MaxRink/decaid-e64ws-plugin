@@ -40,6 +40,8 @@ class _Store implements KeyValueStoreService {
     required String key,
   }) async => values[key];
   @override
+  String namespaceIdentity(String namespace) => namespace;
+  @override
   Future<List<String>> keys({String namespace = 'default'}) async =>
       values.keys.toList();
   @override
