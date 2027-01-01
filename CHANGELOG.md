@@ -5,6 +5,24 @@ Every release of this plugin, newest first. The version here is the version in
 `scripts/package-plugin.py --tag` refuses anything else, so a tag cannot
 describe a different build than the one it publishes.
 
+## 0.8.3 — 2027-01-01
+
+A maintenance release with one setup-assistant fix, refreshed tooling and
+documentation, and dependency updates. No setting key moved, and certificate
+pinning is unchanged on both release channels.
+
+- **Setup assistant, closed after Done:** when **Done** falls back to closing
+  in place (no browser history), a pending certificate probe that answered
+  later could advance the wizard and unhide the certificate step beside
+  "Setup closed". Step changes now stop once the closed screen is shown; a
+  delayed-probe regression test covers it.
+- **Documentation:** setup, tooling, dependency-audit, troubleshooting and
+  compatibility guides were streamlined and aligned with the current channels.
+- **CI and dependencies:** Playwright and PyYAML dev dependencies and the
+  GitHub Actions group were updated; PR runs now cancel superseded runs and
+  use a trimmed Node matrix while main and release runs keep all three Node
+  versions.
+
 ## 0.8.2 — 2026-12-01
 
 A fix release for #35 and #34. No setting key moved, and certificate pinning
