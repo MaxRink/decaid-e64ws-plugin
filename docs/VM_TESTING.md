@@ -4,6 +4,12 @@ The repository's Node tests use a synthetic WebSocket peer. This guide adds a
 real integration pass against the from-SWU QEMU grinder, using the plugin's
 actual `plugin.js` and a plain-WS bridge in front of the VM's TLS WSS.
 
+Prerequisites: Node 22+ (for `test/vm-integration.mjs`), Python 3 (for
+`tools/ws-bridge.py` and the VM helper), `openssl` if minting tokens needs it,
+and a checkout of the research repository with its `tools/virtual-grinder` and
+QEMU/SWU assets. The commands below assume that checkout is at
+`/path/to/mahlkoenig-e64ws-local-research`.
+
 > The bridge disables TLS verification **only for the disposable VM**. The
 > plugin itself keeps its normal `ws`/`wss` behavior and deliberately has no
 > self-signed bypass.
@@ -50,7 +56,8 @@ test-only bridge accepts `ws://127.0.0.1:19997` and forwards it to
 python3 tools/ws-bridge.py 19997 29997
 ```
 
-In Decaid, configure one instance:
+The two positional arguments are the local listen port (default `19997`) and
+the VM WSS target port (default `29997`). In Decaid, configure one instance:
 
 ```json
 [{"id":"vm","name":"QEMU E64","scheme":"ws","host":"127.0.0.1","port":19997,"pollMs":0}]
@@ -69,6 +76,9 @@ and the matching token:
 ```sh
 E64_VM_TOKEN=$(cat /tmp/e64-vm-token) node test/vm-integration.mjs
 ```
+
+`E64_VM_TOKEN` is required; `E64_VM_PORT` overrides the bridge port (default
+`19997`).
 
 Observed on 2026-10-31:
 
@@ -99,6 +109,8 @@ safe integer `ddValueDum`.
 
 It does **not** prove physical-hardware compatibility, self-signed `wss`
 support (the plugin intentionally rejects it), or a full Decaid GUI install.
-The upstream Decaid host-runtime tests (`ci/host_manifest_compat_test.dart`,
-`ci/host_runtime_test.dart`) were also run against `df177b75` and passed; those
-exercise the real JS host boundary, not the GUI.
+The upstream Decaid host-compatibility tests
+(`ci/host_manifest_compat_test.dart`, `ci/host_runtime_test.dart`) run in CI
+against upstream `main`; the Linux app smoke pins `1d74fbf7`, and
+`ci/host_sim_test.dart` runs against the fork pin `a0dede24`. Those exercise
+the real JS host boundary, not the GUI.

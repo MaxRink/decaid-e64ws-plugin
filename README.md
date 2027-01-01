@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/MaxRink/decaid-e64ws-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/MaxRink/decaid-e64ws-plugin/actions/workflows/ci.yml)
 
+**Start here:** [illustrated setup](docs/SETUP.md) · [certificate trust](docs/CERTIFICATE_TRUST.md) · [troubleshooting](docs/TROUBLESHOOTING.md) · [grinder control](docs/DEBUG_MODE.md) · [testing without hardware](#development-and-tests) · [real-VM test](docs/VM_TESTING.md)
+
 **Tested today:** E64 WS, on a real unit. **Expected, untested:** E64 TS and the
 NG2 GbS models (E65T, E65W, E80T, E80W GbS); every other model in
 [Compatible grinders](#compatible-grinders) is not compatible.
@@ -487,7 +489,7 @@ See [docs/XENIA_MODE.md](docs/XENIA_MODE.md).
 Version 0.8.2 requires a Decaid build containing the read-only Grinder observation
 contract from #973 and the plugin `notifications` permission (#1003), and tracks upstream Decaid
 `main` (verified against `1d74fbf7` on 2026-11-23), in addition to runtime-v2 and validated device
-surfaces. `certSha256` pinning needs a host with `tlsPinSha256` support; older hosts ignore it. The stable `0.8.8` release has not been
+surfaces. `certSha256` pinning needs a host with `tlsPinSha256` support; older hosts ignore it. Decaid's stable `0.8.8` release has not been
 validated with this plugin and should not be treated as compatible.
 
 A failing login also raises a Decaid notification for that instance, withdrawn
@@ -514,9 +516,11 @@ curl -X POST http://decaid-host:8080/api/v1/plugins/install/github-branch \
   -d '{"repo":"MaxRink/decaid-e64ws-plugin","branch":"main"}'
 ```
 
-The Decaid Plugins screen can also install the ZIP or folder as a local
-snapshot. Local installs are not tracked for updates; the GitHub branch and
-release paths are the supported update-aware choices.
+The Decaid Plugins screen can also install the ZIP or a folder snapshot as a
+local install. A folder snapshot must be a directory whose name ends in
+`.reaplugin`; rename a checkout accordingly. Local installs are not tracked for
+updates; the GitHub branch and release paths are the supported update-aware
+choices.
 
 The repository and release ZIP keep `manifest.json` and `plugin.js` at their
 package root, as required by Decaid's plugin package resolver.
@@ -526,6 +530,45 @@ runs check all three) and validates the repository root, generated local ZIP,
 and GitHub source archive against upstream Decaid `main` using Flutter 3.47.9,
 the version Decaid's own CI pins; the Linux app smoke pins upstream main `1d74fbf7` with Flutter 3.47.9,
 the first pinned host that accepts the `notifications` permission.
+
+## Development and tests
+
+Requires Node 22, 24 or 26 (CI checks Node 24 on pull requests, all three on
+main and release runs) and Python 3 for the packaging tests. Run from the
+repository root:
+
+```bash
+npm ci
+node --check plugin.js
+npm test                       # Node suite incl. docs, identity and host-capability checks
+npm run check:docs             # relative links and anchors in README, CONTRIBUTING and docs/*.md
+npm run package                # dist/decaid-e64ws-plugin-<version>.zip
+npm run package -- --channel fork
+python3 -m unittest discover -s test -p package_plugin_test.py
+python3 -m unittest discover -s test -p test_xenia_bridge.py
+python3 -m pip install -r requirements-dev.txt
+python3 -m unittest discover -s test -p release_assets_test.py
+```
+
+HTTP contract tests use Playwright's request client from Node without launching
+a browser:
+
+```bash
+npm run test:http
+```
+
+`npm run test:browser` is a compatibility alias for `npm run test:http`. The
+setup-assistant browser test needs Chromium:
+
+```bash
+npx playwright install chromium   # Linux CI: add --with-deps
+npm run test:ui
+```
+
+The Linux app smoke uses `scripts/run-dev-smoke.sh` against a task-owned Decaid
+app and two `tools/e64-mock-server.mjs` instances; `.github/workflows/ci.yml`
+owns its environment variables and isolation, and it replaces settings in that
+app's storage, so do not point it at a real Decaid installation.
 
 ### Verify host behaviour against a pinned ref
 
@@ -544,9 +587,23 @@ read from a checkout ships.
 
 `npm run test:sim` runs the plugin against the E64 WS simulator from the
 private research repository, located through `E64_SIM_ROOT` (default
-`../mahlkoenig-e64ws-local-research`; its `.venv/bin/python` is used when
-present, or `E64_SIM_PYTHON`). Nothing from that repository is copied here; a
-self-signed certificate is generated per run. The suite covers:
+`../mahlkoenig-e64ws-local-research`; `E64_SIM_PYTHON` is used first, then its
+`.venv/bin/python` when present, then `python3`). Nothing from that repository
+is copied here; a self-signed certificate is generated per run with `openssl`.
+
+Check out the private research repository and install its simulator requirements
+before running the suite:
+
+```bash
+git clone git@github.com:MaxRink/mahlkoenig-e64ws-local-research.git ../mahlkoenig-e64ws-local-research
+python3 -m venv ../mahlkoenig-e64ws-local-research/.venv
+../mahlkoenig-e64ws-local-research/.venv/bin/pip install -r ../mahlkoenig-e64ws-local-research/tools/requirements.txt
+npm run test:sim
+```
+
+Set `E64_SIM_ROOT` if the checkout is elsewhere and `E64_SIM_PYTHON` to force an
+interpreter (it takes precedence over `.venv/bin/python`). Without the simulator
+the test fails; `E64_SIM_OPTIONAL=1` skips it instead. The suite covers:
 
 | Area | Simulator path |
 | --- | --- |
@@ -563,8 +620,9 @@ self-signed certificate is generated per run. The suite covers:
 
 The tests fail when the simulator is missing unless `E64_SIM_OPTIONAL=1`.
 `ci/host_sim_test.dart` runs the same login, pinning and DD path inside the
-Decaid host; CI's `sim-e2e` job runs both when the `RESEARCH_REPO_SSH_KEY`
-deploy key is available and otherwise reports that it was skipped.
+Decaid host; CI's `sim-e2e` job runs both when the `RESEARCH_REPO_SSH_KEY` and
+`DECAID_FORK_SSH_KEY` deploy keys are available and otherwise reports what was
+skipped.
 
 HTTP API contract checks use the repository mock fixture and Playwright's request
 client. They run in Node without launching a browser and do not require E64 hardware:

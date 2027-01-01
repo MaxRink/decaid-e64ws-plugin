@@ -5,9 +5,9 @@ deliberately held. A closed Dependabot pull request is not an applied upgrade,
 so this file records the fact and the reason: a PR that was closed because the
 work landed elsewhere should not be reopened.
 
-Versions were read from the registries on 2026-11-26 — `registry.npmjs.org` for
-the npm packages and the GitHub releases API plus `git/ref/tags` for the actions.
-Nothing in the "latest" column is from memory.
+The pins and action SHAs below were refreshed from the checked-in manifests and
+workflows on 2027-01-01 after later Dependabot merges; the registry "latest"
+values were read on 2026-11-26. Re-query the registries before upgrading.
 
 ## How to re-check
 
@@ -28,14 +28,13 @@ This repository has one npm dependency and one Python test requirement, and no
 containers and no Gradle build, so Dependabot's `npm`, `pip` and
 `github-actions` entries are the complete surface.
 
-| Dependency | Pinned | Latest stable | Status |
-| --- | --- | --- | --- |
-| `@playwright/test` (dev) | 1.65.1 | 1.65.1 | up to date |
-| `PyYAML` (test) | ≥6.0.2,<7 | 6.0.4 | up to date |
+| Dependency | Pinned now | Last checked stable (2026-11-26) |
+| --- | --- | --- |
+| `@playwright/test` (dev) | 1.66.1 | 1.65.1 at the audit; 1.66.1 after later updates |
+| `PyYAML` (test) | ≥6.0.5,<7 | 6.0.4 at the audit |
 
 `package-lock.json` (lockfileVersion 3) resolves the single dev dependency tree —
-`@playwright/test` 1.65.1 → `playwright` 1.65.1 → `playwright-core` 1.65.1 — all
-three at the current release, so the lockfile does not hold anything back either.
+`@playwright/test` 1.66.1 → `playwright` 1.66.1 → `playwright-core` 1.66.1.
 
 ### The Python requirement
 
@@ -52,33 +51,41 @@ fails without it, rather than skipping:
 - `ci.yml` runs `python3 -m pip install -r requirements-dev.txt` before that
   suite, and `release_assets_test.py` asserts both that CI installs it and that
   the file names PyYAML, so removing either half fails the suite;
-- the file's own constraint is `>=6.0.2,<7`. 6.0.4 is the current release, so the
-  range already resolves to it and nothing is held back. The `<7` ceiling is what
-  keeps a future major off this branch, which is why there is no `ignore` entry
-  for it in `.github/dependabot.yml`.
+- the file's current constraint is `>=6.0.5,<7`. The audit snapshot was
+  `>=6.0.2,<7` at `6.0.4`; #32 raised it to `>=6.0.4,<7`, and #42 raised the
+  floor to `6.0.5`. The `<7` ceiling is what keeps a future major off this
+  branch, which is why there is no `ignore` entry for it in
+  `.github/dependabot.yml`.
 
 ## Dependabot PRs
 
 | Dependabot PR | Dependency | From | To | Outcome |
 | --- | --- | --- | --- | --- |
-| #13 | `@playwright/test` | 1.64.0 | 1.65.1 | **merged**, merge commit `69c96786950903ec508441538370ed5afbe05592` |
 | #8 | the github-actions group (4 updates) | various | see the actions table below | **merged**, merge commit `564fc31a2a48a5e16daed58ee078852b5af52c28` |
+| #13 | `@playwright/test` | 1.64.0 | 1.65.1 | **merged**, merge commit `69c96786950903ec508441538370ed5afbe05592` |
+| #32 | `PyYAML` requirement | `>=6.0.2,<7` | `>=6.0.4,<7` | **merged**, commit `32dc22745fa5a7f39c25f8b51693cc15d123d86e` |
+| #39 | `@playwright/test` | 1.65.1 | 1.66.1 | **merged**, commit `fd1085336c064d52ce46d3c6a4f10fb793b71ac5` |
+| #41 | github-actions group (3 updates) | see actions table | setup-node 7.2.0, cache 6.1.0, flutter-action 2.24.0 | **merged**, commit `4e25269a3fcc8bbb687566013c3fc6fbce4f9dc5` |
+| #42 | `PyYAML` requirement | `>=6.0.4,<7` | `>=6.0.5,<7` | **merged**, commit `8d10d474901a66b49fa66686affe975d0b3fb8bb` |
 
-Both are merged, both are still current, so nothing was superseded and nothing
-had to be applied. Neither was closed unmerged.
+All six were merged; none was closed unmerged. #13/#8 describe the state at the
+original audit, while #32, #39, #41 and #42 landed afterwards. #42 superseded
+#32's PyYAML floor, and #39/#41 moved the lockfile and actions to the pins in
+the tables above.
 
 ## GitHub Actions
 
 Every action is pinned to a full 40-character commit SHA, not a moving tag. Each
 SHA below was confirmed to be the commit its newest release tag points at.
 
-| Action | Pinned SHA (full) | Release | Status |
-| --- | --- | --- | --- |
-| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 | up to date |
-| `actions/setup-node` | `949feb2413d6458794dcd2491c4babbbce0c15c1` | v7.1.0 | up to date |
-| `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | v7.0.2 | up to date |
-| `actions/download-artifact` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | v8.0.2 | up to date |
-| `subosito/flutter-action` | `1a449444c387b1966244ae4d4f8c696479add0b2` | v2.23.0 | up to date |
+| Action | Pinned SHA (full) | Release |
+| --- | --- | --- |
+| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 |
+| `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | v7.2.0 |
+| `actions/cache` | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | v6.1.0 |
+| `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | v7.0.2 |
+| `actions/download-artifact` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | v8.0.2 |
+| `subosito/flutter-action` | `65e5822761c45b7f5db6a348c78e39e77e3ff2dc` | v2 |
 
 ## Deliberately held
 
@@ -89,23 +96,21 @@ registry version that was not adopted.
 
 ## Test counts
 
-Measured on **main `6a0051e`**, which is what this branch is rebased onto. The
-branch itself adds this document and nothing executable, so the numbers are the
-same with or without it. The commit is named because this figure has moved
-twice already: 94 on `f3369de`, 103 on `854be31`, 119 on `6a0051e`.
+Measured on **main `4e25269`** (2027-01-01). The test suite and counts moved as
+files were added: 94 on `f3369de`, 103 on `854be31`, 119 on `6a0051e`, 123 on
+`4e25269`. No existing test count changed in the last update;
+`test/plugin.test.mjs` holds 94.
 
 | Command | Result |
 | --- | --- |
-| `npm test` | **119 pass**, 0 fail, 0 skipped |
-| `E64_SIM_ROOT=<research checkout> node --test test/sim-e2e.test.mjs` | 20 pass, 0 fail |
+| `npm test` | **123 pass**, 0 fail, 0 skipped |
+| `npm run check:docs` | 66 relative links resolve across 13 documents |
+| `npm run package` | deterministic archive under `dist/` |
+| `E64_SIM_ROOT=<research checkout> node --test test/sim-e2e.test.mjs` | 20 pass, 0 fail (private simulator required) |
 | `npm run test:http` | 2 passed |
-| `npm run test:ui` | 8 passed |
+| `npm run test:ui` | 14 tests (needs Chromium via `npx playwright install chromium`; run in CI) |
 
-`npm test` is 119 here, and the number moved twice for one reason: the `test`
-script gained files. #26 appended `test/identity.test.mjs` (94 -> 103), then
-#25 and #28 appended `test/docs.test.mjs` and `test/host-capabilities.test.mjs`
-(103 -> 119). No existing test changed count - `test/plugin.test.mjs` still
-holds 92.
+`npm test` runs:
 
 ```
 node --test test/plugin.test.mjs test/mock-server.test.mjs \
@@ -114,12 +119,12 @@ node --test test/plugin.test.mjs test/mock-server.test.mjs \
 
 | File | Tests |
 | --- | --- |
-| `test/plugin.test.mjs` | 92 |
+| `test/plugin.test.mjs` | 94 |
 | `test/mock-server.test.mjs` | 2 |
 | `test/identity.test.mjs` | 9 |
 | `test/docs.test.mjs` | 7 |
-| `test/host-capabilities.test.mjs` | 9 |
-| **total** | **119** |
+| `test/host-capabilities.test.mjs` | 11 |
+| **total** | **123** |
 
 `test:sim` imports the E64 simulator from the sibling research repository, so it
 needs `E64_SIM_ROOT` pointing at a checkout of `mahlkoenig-e64ws-local-research`,

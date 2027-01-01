@@ -40,9 +40,9 @@ Decaid E64 plugin
 
 ## Setup
 
-1. Install plugin **0.4.0** or newer and configure a static token or
-   `MintTokens` + secure `PasswordsJson` (see the main README; from 0.4.2
-   secure entries are `{"host": ..., ...}` objects).
+1. Install the plugin and configure a static token or `MintTokens` + secure
+   `PasswordsJson` (see the main README; secure entries are
+   `{"host": ..., ...}` objects).
 2. Start the sidecar on the Decaid host:
 
 ```sh
@@ -53,7 +53,10 @@ sudo python3 tools/xenia_bridge.py \
 ```
 
 `--port 80` needs root or a container with the port mapped. For a local test,
-use `--port 8081` and call it directly.
+use `--port 8081` and call it directly. With several configured grinder
+instances, add `--instance <id>` to choose which one the bridge presents; it is
+required when the plugin has more than one instance. The bridge also exposes
+`GET /health` (`{"ok":true}`) for a local readiness check.
 
 3. On the E64, enable M2M/cloud and set the Xenia host to the Decaid host's IP.
    Use manual host entry; Xenia 3.87 auto-discovery does not work with this

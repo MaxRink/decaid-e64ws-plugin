@@ -47,7 +47,10 @@ all five leaves the suite at 112/112.
 These three refs were re-verified on 2026-11-26 for the release that introduced
 this document: `decentespresso/decaid` `main` was still `c1ebc628`, and both
 pinned commits were unchanged. Every row below was re-checked with `git show`
-and `git grep` against those refs on that date, not against a working tree.
+and `git grep` against those refs on that date, not against a working tree. CI's
+unpinned `host-compat` job also tests current upstream `main` without pinning
+or recording a fixed host commit; the pinned refs remain the compatibility
+baseline for the statements in this document.
 
 `a0dede246cd5a65601bf24bc79b77d5778b78fc6` is **not** reachable from the
 `MaxRink/decaid-fork` remote; it lives in `MaxRink/decaid`, which is exactly the
