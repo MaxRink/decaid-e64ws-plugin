@@ -82,8 +82,10 @@ curl -sS -X POST http://<decaid-host>:8080/api/v1/plugins/install/github-branch 
 
 **Local ZIP or folder**, for a development build: **Decaid → Settings →
 Plugins**, then the **Install Plugin** action (the icon next to *Refresh
-Plugins*), and choose the ZIP from `npm run package` (`dist/*.zip`) or the
-repository folder. A local install is not tracked for updates.
+Plugins*), and choose the ZIP from `npm run package` (`dist/*.zip`) or a folder
+snapshot. A folder snapshot must be a directory whose name ends in
+`.reaplugin`; rename the checkout accordingly. A local install is not tracked
+for updates.
 
 Then, in **Decaid → Settings → Plugins**, find the card
 **Mahlkönig WebSocket grinders** (`mahlkoenig-e64.reaplugin`, version shown
@@ -379,9 +381,9 @@ diagnostics surface echoes it.
 Do not start from a message. Find the stage that failed — installed, settings
 valid, network, certificate, login, socket, data — and only then look at what
 that stage reports. [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) is written that
-way, and points at the diagnostics work in
-[issue #16](https://github.com/MaxRink/decaid-e64ws-plugin/issues/16) for the
-per-stage error surfacing that is still missing.
+way. The per-stage reporting tracked in
+[issue #16](https://github.com/MaxRink/decaid-e64ws-plugin/issues/16) is in
+0.8.0+ (PR #24); on an older build walk the same checkpoints by hand.
 
 ## Where everything lives
 

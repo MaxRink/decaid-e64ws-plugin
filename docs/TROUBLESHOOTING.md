@@ -49,9 +49,10 @@ Before this existed, a failed connect produced one generic message — "check th
 Owner password, certSha256 and the grinder address" — and nothing to act on. That
 is [issue #16](https://github.com/MaxRink/decaid-e64ws-plugin/issues/16), and the
 staged reporting described here is the work that closes it
-([PR #19](https://github.com/MaxRink/decaid-e64ws-plugin/pull/19)). On a build
-without it, this page still applies: the checkpoints below are the same ones the
-plugin now names for you, they just have to be walked by hand.
+([PR #24](https://github.com/MaxRink/decaid-e64ws-plugin/pull/24), superseding
+PR #19). On a build without it, this page still applies: the checkpoints below
+are the same ones the plugin now names for you, they just have to be walked by
+hand.
 
 ## 1. Is the plugin installed and loaded?
 
@@ -300,6 +301,7 @@ the pin, because that build never sends one: there a certificate failure reads
 `tls.pinned` is `false` and `tls.enforcedByHost` says `not enforced`. The setup
 assistant still checks that the grinder is reachable and runs the login test on
 both channels.
+
 - **The password is bound to the address.** Changing `host` in `InstancesJson`
   makes the plugin refuse the stored `PasswordsJson` entry, on purpose.
   Re-enter the password for the new address.
