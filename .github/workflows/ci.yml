@@ -147,6 +147,54 @@ jobs:
           flutter test test/plugin_loader_service_appstore_test.dart --plain-name secure
           flutter test test/services/account/encrypted_credential_store_test.dart
 
+  min-host-version:
+    name: Minimum Decaid version on pinned host
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: decentespresso/decaid
+          # v0.9.6-beta.2: first tagged host with minDecaidVersion enforcement (decaid#1476).
+          ref: 36b1f74d9da652fb7a390f9b77b0af7ccbb52de6
+          path: decaid
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Stage packages for the pinned host resolver
+        env:
+          PLUGIN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PLUGIN_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+        run: |
+          mkdir -p /tmp/e64-local-package /tmp/e64-github-package
+          npm ci
+          npm run package
+          unzip -q dist/*.zip -d /tmp/e64-local-package
+          curl --fail --location --retry 3 \
+            "https://github.com/${PLUGIN_REPO}/archive/${PLUGIN_SHA}.tar.gz" \
+            --output /tmp/e64-github.tar.gz
+          tar -xzf /tmp/e64-github.tar.gz -C /tmp/e64-github-package
+          echo "E64_GITHUB_PACKAGE=/tmp/e64-github-package" >> "$GITHUB_ENV"
+          cp ci/host_manifest_compat_test.dart decaid/test/e64_external_manifest_compat_test.dart
+      - name: Pinned host enforces each channel's minDecaidVersion and its rejection message
+        working-directory: decaid
+        env:
+          E64_PACKAGE: ${{ github.workspace }}
+          E64_LOCAL_PACKAGE: /tmp/e64-local-package
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p assets/plugins/dye2.reaplugin assets/plugins/shot-upload.reaplugin assets/plugins/dcamp.reaplugin assets/plugins/auto-flow-cal.reaplugin assets/bundled_skins
+          printf '[]\n' > assets/bundled_skins/manifest.json
+          : > assets/bundled_skins/stub-skin.zip
+          flutter pub get
+          flutter test test/e64_external_manifest_compat_test.dart
+
   linux-runtime:
     name: Linux app and E64 mock smoke
     runs-on: ubuntu-latest
@@ -156,8 +204,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: decentespresso/decaid
-          # Upstream main 2026-11-20: first pin with the notifications permission the plugin declares.
-          ref: 1d74fbf7a5eb3a5ba5208b4147aea136726a4909
+          # v0.9.6-beta.2: first tagged host with minDecaidVersion enforcement
+          # (decaid#1476), and it still carries the notifications permission.
+          ref: 36b1f74d9da652fb7a390f9b77b0af7ccbb52de6
           path: decaid
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
@@ -195,7 +244,7 @@ jobs:
           print(f'patched {changed} listener addresses to loopback')
           PY
           flutter pub get
-          flutter build linux --debug --dart-define=simulate=machine,scale --no-pub
+          flutter build linux --debug --dart-define=VERSION=0.9.6-beta.2 --dart-define=simulate=machine,scale --no-pub
       - name: Run isolated app against two public-contract mock grinders
         working-directory: decaid
         env:
@@ -331,6 +380,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: decentespresso/decaid
+          # Compatibility baseline (upstream main 2026-11-20): still ignores the
+          # fork-only options below. The newer release pin is exercised by
+          # linux-runtime and min-host-version.
           ref: 1d74fbf7a5eb3a5ba5208b4147aea136726a4909
           path: decaid
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

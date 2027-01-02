@@ -26,6 +26,40 @@ FILES = ("manifest.json", "plugin.js", "README.md", "NOTICE", "LICENSE")
 CHANNELS = ("upstream", "fork")
 CHANNEL_MARKER = 'const PLUGIN_CHANNEL = "{}"; /* package-plugin:channel */'
 
+# Minimum Decaid host version each channel accepts (manifest minDecaidVersion,
+# enforced by Decaid from 0.9.6-beta.2 / upstream decaid#1476; older hosts
+# ignore the field). The source tree carries the fork minimum because the fork
+# artefact keeps the source manifest unchanged.
+#   upstream 0.9.2: first release with the notifications permission (#1003;
+#                   the Grinder observations from #973 arrived in 0.9.0).
+#   fork     0.9.3: the fork pin a0dede24 is v0.9.3-30 and the fork-only
+#                   tlsPinSha256 and responseType base64 callbacks sit on top
+#                   of v0.9.3.
+MIN_DECAID_VERSION = {"upstream": "0.9.2", "fork": "0.9.3"}
+# The host's strict SemVer grammar (plugin_version.dart: parsePluginSemVer).
+STRICT_SEMVER = re.compile(
+    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+    r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
+)
+
+
+def _check_min_decaid_version(manifest, channel):
+    """Validate the manifest field and refuse channel drift before packing."""
+    expected = MIN_DECAID_VERSION[channel]
+    value = manifest.get("minDecaidVersion")
+    if not isinstance(value, str) or not STRICT_SEMVER.fullmatch(value):
+        raise ValueError(
+            "manifest minDecaidVersion must be a strict SemVer string such as "
+            f"{expected!r}, got {value!r}"
+        )
+    if channel == "fork" and value != expected:
+        raise ValueError(
+            f"manifest minDecaidVersion must be {expected!r} for the fork channel, "
+            f"got {value!r}"
+        )
+
 # The one phrase in the manifest that offers certificate pinning. Match the
 # `certSha256 (...)` parenthetical rather than the whole sentence, so a rename
 # such as #26 ("E64 certificate" -> "grinder certificate") cannot silently break
@@ -63,6 +97,9 @@ def _upstream_manifest(raw):
         raise ValueError("the InstancesJson description no longer offers certSha256")
     # Rewrite every matching parenthetical, so a duplicated clause cannot slip through.
     instance["description"] = PIN_CLAUSE.sub(PIN_CLAUSE_UPSTREAM, description)
+    # The upstream artefact has no fork-only facilities, so its real minimum
+    # host is 0.9.2 (notifications permission), not the fork's 0.9.3.
+    manifest["minDecaidVersion"] = MIN_DECAID_VERSION["upstream"]
     return (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
@@ -77,6 +114,7 @@ def apply_channel(files, channel):
     if channel not in CHANNELS:
         raise ValueError(f"unknown release channel: {channel}")
     contents = dict(files)
+    _check_min_decaid_version(json.loads(contents["manifest.json"]), channel)
     source = contents["plugin.js"].decode("utf-8")
     contents["plugin.js"] = _rewrite_channel(source, channel).encode("utf-8")
     if channel == "upstream":

@@ -40,16 +40,20 @@ all five leaves the suite at 112/112.
 
 | Alias | Ref | Commit | Why this ref |
 | --- | --- | --- | --- |
-| **upstream main** | `origin/main` | `c1ebc6289b0d058bf468d80446401dea3d93c3ee` | `.github/workflows/ci.yml:78-79` |
-| **upstream pin** | — | `1d74fbf7a5eb3a5ba5208b4147aea136726a4909` | `.github/workflows/ci.yml:136` |
-| **fork pin** | `MaxRink/decaid` | `a0dede246cd5a65601bf24bc79b77d5778b78fc6` | `.github/workflows/ci.yml:268-269` |
+| **upstream main** | `origin/main` | `c1ebc6289b0d058bf468d80446401dea3d93c3ee` | recorded when the matrix was written; `.github/workflows/ci.yml:102` checks out `main` unpinned |
+| **upstream pin** | — | `1d74fbf7a5eb3a5ba5208b4147aea136726a4909` | upstream-channel compatibility baseline, `.github/workflows/ci.yml:386` |
+| **upstream release pin** | `v0.9.6-beta.2` | `36b1f74d9da652fb7a390f9b77b0af7ccbb52de6` | first tagged host with `minDecaidVersion` enforcement (decaid#1476); Linux app smoke and `min-host-version`, `.github/workflows/ci.yml:160,209` |
+| **fork pin** | `MaxRink/decaid` | `a0dede246cd5a65601bf24bc79b77d5778b78fc6` | `.github/workflows/ci.yml:343` |
 
-These three refs were re-verified on 2026-11-26 for the release that introduced
-this document: `decentespresso/decaid` `main` was still `c1ebc628`, and both
-pinned commits were unchanged. Every row below was re-checked with `git show`
-and `git grep` against those refs on that date, not against a working tree. CI's
-unpinned `host-compat` job also tests current upstream `main` without pinning
-or recording a fixed host commit; the pinned refs remain the compatibility
+These refs were re-verified on 2026-11-26 for the release that introduced this
+document: `decentespresso/decaid` `main` was still `c1ebc628`, and both pinned
+commits were unchanged. Every row below was re-checked with `git show` and
+`git grep` against those refs on that date, not against a working tree. The
+**upstream release pin** was added on 2027-01-02 for #44; it is the first tagged
+host that enforces `minDecaidVersion`, while the older upstream pin stays in
+`upstream-channel` as the compatibility baseline for the matrix. CI's unpinned
+`host-compat` job also tests current upstream `main` without pinning or
+recording a fixed host commit; the pinned refs remain the compatibility
 baseline for the statements in this document.
 
 `a0dede246cd5a65601bf24bc79b77d5778b78fc6` is **not** reachable from the
@@ -59,6 +63,53 @@ repository CI pins. Verify a ref is present before trusting a claim about it:
 ```sh
 git cat-file -t a0dede246cd5a65601bf24bc79b77d5778b78fc6   # commit, or "could not get object info"
 ```
+
+## Minimum Decaid version (`minDecaidVersion`)
+
+`manifest.json` declares `minDecaidVersion`; the two release channels need
+different minimums and the packager writes each one:
+
+| Channel / artefact | `minDecaidVersion` | What sets it |
+| --- | --- | --- |
+| Upstream release ZIP (`decaid-e64ws-plugin-<version>.zip`) | `0.9.2` | First upstream release with the plugin `notifications` permission (#1003). The read-only Grinder observation contract (#973) shipped earlier, in 0.9.0. |
+| Fork release ZIP (`...-fork.zip`), source tree and GitHub branch archive | `0.9.3` | The fork pin `a0dede24` is `v0.9.3-30`; the fork-only `tlsPinSha256` and `responseType: base64` callbacks sit on top of `v0.9.3`. |
+
+Evidence for the minimums:
+
+- **Upstream 0.9.2 works, 0.9.1 does not.** `git show v0.9.2:lib/src/plugins/plugin_manifest.dart`
+  lists `notifications('notifications')` in `PluginPermissions` (`:355-370`), and
+  `v0.9.2:lib/src/plugins/plugin_manager.dart:2396-2400` exposes `host.notify` and
+  `host.dismissNotification` gated on that permission. `v0.9.1:lib/src/plugins/plugin_manifest.dart`
+  (`:354-367`) has no `notifications` entry, so its manifest parser rejects the
+  plugin. The fixture checks from `host_manifest_compat_test.dart` (without the
+  `hostVersion`/`minDecaidVersion` assertions, which the older resolver does not
+  have) were run against the real `v0.9.2` host package (`flutter test`,
+  Flutter 3.47.8, 2027-01-02) with all three staged fixtures and passed; they
+  exercise `resolvePluginPackage` and `PluginManifest.fromJson` at `v0.9.2`.
+- **Fork 0.9.3.** `git merge-base v0.9.3 a0dede246cd5a65601bf24bc79b77d5778b78fc6`
+  is `1d74fbf7` (`v0.9.3`), so the fork pin is `v0.9.3-30`; the fork-only
+  callbacks `tlsPinSha256` and `responseType: base64` were added on the fork
+  branch after that tag (`3262e9a4f`, `da2d37ee0`). Fork builds derive
+  `BuildInfo.version` from `git describe --tags --abbrev=0`
+  (`flutter_with_commit.sh`), which is `0.9.3` at the pinned commit; a fork
+  checkout without tags builds `0.0.0-dev`.
+- **When the host enforces it.** Upstream decaid#1476 (`275c62425`) checks
+  `minDecaidVersion` before version-dependent manifest features and releases it
+  first in `v0.9.6-beta.2` (`36b1f74d9`). `doc/Plugins.md` there documents the
+  strict SemVer field and the refusal message. At that tag
+  `plugin_compatibility.dart` rejects an older host with
+  `This plugin requires Decaid <minimum> or later. You are running <host>.` and
+  `plugin_package.dart` throws `PluginIncompatibleException` before manifest
+  parsing. Hosts older than that tag ignore the field; `0.0.0-dev` bypasses only
+  the comparison, with a warning, and a malformed value is still refused.
+- **Packaging and CI guards.** `scripts/package-plugin.py` validates the field
+  with the same strict SemVer grammar (`plugin_version.dart` `parsePluginSemVer`)
+  and refuses a malformed or channel-drifted value; `scripts/release_assets.py`
+  requires exactly `0.9.2` upstream and `0.9.3` fork; `ci/host_manifest_compat_test.dart`
+  asserts that each fixture is accepted at its declared minimum, rejected one
+  patch below with the exact refusal message, and accepted by `0.0.0-dev`.
+  `host-compat` runs that test against upstream `main`; the `min-host-version`
+  CI job runs it against the pinned `v0.9.6-beta.2` host.
 
 ## Capability matrix
 
@@ -186,10 +237,12 @@ never calls the route.
 ```sh
 HOST=/Users/<you>/git/GitHub/decentespresso/decaid
 UP=1d74fbf7a5eb3a5ba5208b4147aea136726a4909
+REL=36b1f74d9da652fb7a390f9b77b0af7ccbb52de6   # v0.9.6-beta.2, minDecaidVersion
 FORK=a0dede246cd5a65601bf24bc79b77d5778b78fc6
 git -C "$HOST" grep -n "tlsPinSha256" "$UP" -- lib/     # empty
 git -C "$HOST" grep -n "tlsPinSha256" "$FORK" -- lib/   # the fork's implementation
 git -C "$HOST" grep -n "'hidden'" "$UP" -- lib/         # only profile_record.dart
+git -C "$HOST" grep -n "readPluginMinDecaidVersion" "$REL" -- lib/  # enforcement at the release pin
 ```
 
 The working tree of that checkout is **not** evidence: it sits on an unrelated

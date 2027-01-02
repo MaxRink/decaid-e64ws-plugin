@@ -486,11 +486,23 @@ See [docs/XENIA_MODE.md](docs/XENIA_MODE.md).
 
 ## Installation
 
-Version 0.8.3 requires a Decaid build containing the read-only Grinder observation
-contract from #973 and the plugin `notifications` permission (#1003), and tracks upstream Decaid
-`main` (verified against `1d74fbf7` on 2026-11-23), in addition to runtime-v2 and validated device
-surfaces. `certSha256` pinning needs a host with `tlsPinSha256` support; older hosts ignore it. Decaid's stable `0.8.8` release has not been
-validated with this plugin and should not be treated as compatible.
+Version 0.8.3 declares `minDecaidVersion` in `manifest.json`: **0.9.2** in the
+upstream release ZIP and **0.9.3** in the source tree and the `-fork` ZIP
+(`scripts/package-plugin.py` writes the per-channel value). Upstream 0.9.2 is
+the first release with the plugin `notifications` permission (#1003; the
+read-only Grinder observation contract from #973 arrived in 0.9.0); 0.9.1
+rejects the manifest because it has no `notifications` permission. The fork
+minimum is 0.9.3 because the fork pin `a0dede24` is `v0.9.3-30` and the
+fork-only `tlsPinSha256` and `responseType: base64` callbacks sit on top of
+v0.9.3. Decaid 0.9.6-beta.2 is the first host that enforces `minDecaidVersion`
+(upstream decaid#1476) and refuses an older host with
+`This plugin requires Decaid 0.9.3 or later. You are running 0.9.2.`; older
+hosts ignore the field, and an unversioned `0.0.0-dev` local build bypasses
+only the comparison. Decaid 0.9.1 and earlier (including the stable 0.8.8
+release) are not compatible. `certSha256` pinning needs a host with
+`tlsPinSha256` support; upstream Decaid does not have it and the plugin says so.
+The source-tree/`main` manifest carries the fork minimum 0.9.3; hosts on
+upstream 0.9.2 should install the upstream release ZIP.
 
 A failing login also raises a Decaid notification for that instance, withdrawn
 after the next successful login. `MintTokens` and `AllowNoPasswordWorkaround`
@@ -528,8 +540,10 @@ package root, as required by Decaid's plugin package resolver.
 CI checks Node 22/24/26 (pull requests check Node 24 only; main and release
 runs check all three) and validates the repository root, generated local ZIP,
 and GitHub source archive against upstream Decaid `main` using Flutter 3.47.9,
-the version Decaid's own CI pins; the Linux app smoke pins upstream main `1d74fbf7` with Flutter 3.47.9,
-the first pinned host that accepts the `notifications` permission.
+the version Decaid's own CI pins; the Linux app smoke pins upstream
+`v0.9.6-beta.2` (`36b1f74d9`) with Flutter 3.47.9, the first tagged host that
+enforces `minDecaidVersion`, and the host-compatibility suite exercises the field
+and its rejection message for both channel minima (0.9.2 upstream, 0.9.3 fork).
 
 ## Development and tests
 
@@ -573,7 +587,7 @@ app's storage, so do not point it at a real Decaid installation.
 ### Verify host behaviour against a pinned ref
 
 What the host does - in code, tests, docs or a review - has to be checked against
-a ref this repository pins in `.github/workflows/ci.yml` (`1d74fbf7`, and
+a ref this repository pins in `.github/workflows/ci.yml` (`36b1f74d9`, and
 `a0dede24` for the app test) or against `decentespresso/decaid` `main`, never
 against whichever branch happens to be checked out. A local branch that is ahead
 of `main` can carry unmerged behaviour no shipping host has: that is how the
@@ -756,6 +770,18 @@ build which supports them instead of failing quietly:
 | `certSha256` certificate pinning | Not sent. The plugin says pinning needs the fork build | Sent, and the host verifies the certificate |
 | Machine-log ZIP download (`responseType: base64`) | Not requested. Logs come from the Local API only | Requested, and the ZIP is parsed |
 
+The minimum host versions differ by channel and are declared in the manifest as
+`minDecaidVersion`:
+
+| Release channel | `minDecaidVersion` | Why |
+| --- | --- | --- |
+| Upstream release ZIP | `0.9.2` | First upstream release with the `notifications` permission (#1003); the Grinder observation contract (#973) shipped in 0.9.0. 0.9.1 cannot parse the manifest. |
+| Fork release ZIP, source tree and GitHub branch archive | `0.9.3` | The fork pin `a0dede24` is `v0.9.3-30`; the fork-only `tlsPinSha256` and `responseType: base64` callbacks sit on top of v0.9.3. |
+
+Decaid evaluates `minDecaidVersion` before version-dependent manifest features
+from 0.9.6-beta.2 (upstream decaid#1476). Older hosts ignore it; unversioned
+`0.0.0-dev` local builds bypass only the comparison.
+
 Every other facility the plugin uses — the settings dialog, `secure` settings,
 the five declared permissions, the `api` endpoints, and the host's 30-second
 `fetch` timeout — is present in both. The settings dialog renders every declared
@@ -795,8 +821,8 @@ Rules for the owner:
 
 - **Default is upstream.** A release cut with no flag carries no fork-only
   facility: it never sends `tlsPinSha256` or `responseType`, its manifest drops
-  the setup-surface block no host parses, and its `certSha256` wording points at
-  the fork build.
+  the setup-surface block no host parses, lowers `minDecaidVersion` to the
+  upstream minimum 0.9.2, and its `certSha256` wording points at the fork build.
 - **Fork is a separate artefact.** Only publish the `-fork` ZIP to users who run
   `MaxRink/decaid`. The two archives have different names and different
   contents, so a mistyped upload is visible rather than silent.
@@ -807,8 +833,9 @@ Rules for the owner:
 - **Both channels are published.** The release workflow verifies the pair before
   it attaches them: entry set, manifest version, each archive's own
   `PLUGIN_CHANNEL` marker against its filename, the contents this tree produces
-  for that channel, and the single documented manifest difference between the
-  two. The check is `scripts/release_assets.py`; `test/release_assets_test.py`
+  for that channel, and the three documented manifest differences between the
+  two (dropped `surfaces`, rewritten `certSha256` clause, channel
+  `minDecaidVersion`). The check is `scripts/release_assets.py`; `test/release_assets_test.py`
   and the `upstream-channel` CI job run it, so a release cannot attach one
   artefact while claiming two.
 
