@@ -121,3 +121,28 @@ test('the provenance table covers every committed documentation image', () => {
   assert.ok(images.length >= 14, `found ${images.length} documented images`);
   for (const image of images) assert.ok(assets.includes(image), `docs/ASSETS.md lists ${image}`);
 });
+
+// #43: hardware validation of the E64 TS and NG2 GbS models is not complete
+// just because #9 closed. The README compatibility section must keep the
+// untested/unsupported wording and point at the issue and checklist.
+test('the untested models link the hardware validation gap and checklist', () => {
+  const readme = read('README.md');
+  const compatible = section(readme, '## Compatible grinders');
+  assert.match(compatible, /issue #43/, 'the compatible-grinders section names issue #43');
+  assert.match(compatible, /issues\/43/, 'it links issue #43');
+  assert.match(compatible, /docs\/HARDWARE_VALIDATION\.md/, 'it links the hardware validation checklist');
+  assert.match(compatible, /E64 TS[\s\S]*untested/i, 'E64 TS stays marked untested');
+  assert.match(compatible, /NG2[\s\S]*not supported/i, 'NG2 stays marked not supported yet');
+  const checklist = read('docs/HARDWARE_VALIDATION.md');
+  for (const item of [
+    'Owner password', 'tlsPinSha256', 'RequestDriverState', 'RequestDriverConfig',
+    'RequestNachineInfo', 'ddValueDum', 'Grind-by-Sync', 'GBS dosing',
+    'issue #43', 'Sanitized evidence',
+  ]) {
+    assert.ok(checklist.includes(item), `HARDWARE_VALIDATION.md covers ${item}`);
+  }
+  assert.doesNotMatch(manifestOf().description, /hardware-tested|E64 TS.*supported/i,
+    'manifest description does not promote untested models');
+  const live = read('docs/LIVE_VALIDATION.md');
+  assert.match(live, /issues\/43|HARDWARE_VALIDATION\.md/, 'live validation points at the remaining hardware gap');
+});
