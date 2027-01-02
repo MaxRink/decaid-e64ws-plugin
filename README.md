@@ -72,7 +72,8 @@ absent. The shipped plugin was also run against the live unit through a Node
 WebSocket harness and published `{"state":"idle","observedSetting":"854
 ddValueDum"}` (the pre-0.4.4 format; now `"85"`); diagnostics `machineInfo` and `config` returned HTTP 200.
 Calibration/units and any future grinder-RPM mapping remain
-hardware-validation work tracked in issue #9. The live token was
+hardware-validation work tracked in [issue #43](https://github.com/MaxRink/decaid-e64ws-plugin/issues/43)
+(issue #9 closed the read-only observation implementation, not model hardware validation). The live token was
 single-connection, so a reconnect needs a fresh token. See
 [`docs/LIVE_VALIDATION.md`](docs/LIVE_VALIDATION.md). No private research
 source, firmware code, device capture or credentials are included in this
@@ -105,6 +106,16 @@ published firmware (see the research repo's `docs/FLEET_FIRMWARE.md` and
 | EK Omnia | EKX (`Hemro-EK-Omnia-Firmware`) | **Not compatible.** Same board, different application (`EkxUI`): no JSON WSS API on 9997 and no PHP web app; its only WebSocket is a file service on 9988. |
 | X54, X64 SD | none published | **Not compatible.** No local network API on this platform; app/cloud only. |
 | E65S GbW, E80S GbW, EK43, K30, Peak, K60, Vario and other non-networked models | none | **Not compatible.** No network interface for the plugin to use. |
+
+Hardware validation for the **E64 TS** and the **NG2 GbS** models
+(E65T/E65W/E80T/E80W) is still open and tracked in
+[issue #43](https://github.com/MaxRink/decaid-e64ws-plugin/issues/43); the
+per-model checklist and required evidence are in
+[`docs/HARDWARE_VALIDATION.md`](docs/HARDWARE_VALIDATION.md). Issue #9 closed
+the read-only setting/RPM observation implementation, not physical model
+validation, so the E64 TS and NG2 rows above keep their untested/unsupported
+status until that checklist is completed on hardware. The manifest
+description keeps the same claim: only the E64 WS is tested.
 
 The plugin's "Xenia mode" is not a Xenia integration: it lets the E64 treat
 Decaid as a Xenia espresso machine for Brew-by-Sync. It does not control a

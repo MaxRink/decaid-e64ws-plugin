@@ -84,8 +84,12 @@ is the physical counterpart.
   exercised; the run used a Node WebSocket harness with TLS verification
   disabled. The plugin's state/diagnostics logic was executed and published the
   expected observation.
-- The calibration/units/physical meaning of `ddValueDum` remain open; issue #9
-  stays open.
+- The calibration/units/physical meaning of `ddValueDum` remain open on these
+  models. Hardware validation of the E64 TS and NG2 GbS models is tracked in
+  [issue #43](https://github.com/MaxRink/decaid-e64ws-plugin/issues/43) with
+  the checklist in [`HARDWARE_VALIDATION.md`](HARDWARE_VALIDATION.md); issue #9
+  closed the read-only observation implementation, not model hardware
+  validation.
 - `AddBrewEvent` and all actions were not sent.
 - `hasNtc1=false` coexists with a valid NTC1 at 34.32 °C, so it must not be used
   as an NTC1-presence flag.
