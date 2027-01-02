@@ -19,7 +19,7 @@ shown. [`ASSETS.md`](ASSETS.md) records that, and the provenance of each image.
 
 | Thing | Why | Where it comes from |
 | --- | --- | --- |
-| Decaid built from a commit that has the runtime-v2 Grinder observation contract, validated device surfaces and the plugin `notifications` permission | The plugin declares `notifications` and a read-only Grinder observation; the loader rejects older hosts | [README § Installation](../README.md#installation) names the upstream commits |
+| Decaid 0.9.2 or later on upstream Decaid, or a fork build based on 0.9.3 or later (`manifest.json` `minDecaidVersion`; enforced from Decaid 0.9.6-beta.2) | The plugin needs the `notifications` permission (#1003, upstream 0.9.2), the runtime-v2 Grinder observation contract (#973, 0.9.0) and validated device surfaces; the fork channel also needs `tlsPinSha256` and `responseType: base64` | [README § Installation](../README.md#installation) names the per-channel minimums and evidence |
 | The plugin installed and loaded | — | § 3 |
 | The grinder on the same network as the Decaid host | The plugin refuses any address that is not loopback, private (RFC 1918), IPv6 ULA, link-local or `.local` | The grinder's Connectivity screen, or your router's client list |
 | The grinder's address and, ideally, its Owner password | Login on `https://<grinder>:443` mints the WSS token | You set the Owner password on the grinder; the address is on its Connectivity screen |

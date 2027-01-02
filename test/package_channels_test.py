@@ -59,6 +59,10 @@ class ChannelTests(unittest.TestCase):
         # No Decaid build parses a top-level surfaces block, so the upstream
         # artefact does not ship one.
         self.assertNotIn("surfaces", manifest)
+        # The upstream artefact drops the fork-only facilities, so its real
+        # minimum host is 0.9.2 (notifications permission), not 0.9.3.
+        self.assertEqual(manifest["minDecaidVersion"], packager.MIN_DECAID_VERSION["upstream"])
+        self.assertEqual(manifest["minDecaidVersion"], "0.9.2")
         description = manifest["settings"]["InstancesJson"]["description"]
         self.assertNotIn(PIN_CLAUSE, description)
         self.assertIn("pinning only works on the fork build", description)
@@ -71,6 +75,61 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(suffix, "-fork")
         self.assertIn(MARKER.format("fork"), files["plugin.js"].decode())
         self.assertEqual(files["manifest.json"], self.real["manifest.json"])
+        manifest = json.loads(files["manifest.json"])
+        self.assertEqual(manifest["minDecaidVersion"], packager.MIN_DECAID_VERSION["fork"])
+        self.assertEqual(manifest["minDecaidVersion"], "0.9.3")
+
+    def test_both_channels_declare_the_documented_minimum_version(self):
+        self.assertEqual(packager.MIN_DECAID_VERSION, {"upstream": "0.9.2", "fork": "0.9.3"})
+        source = json.loads(self.real["manifest.json"])
+        self.assertEqual(source["minDecaidVersion"], packager.MIN_DECAID_VERSION["fork"])
+
+    def test_a_malformed_min_decaid_version_is_refused_before_packing(self):
+        for value in [
+            None, 93, "", "0.9", "0.9.3.1", "v0.9.3", "0.09.3", "00.9.3",
+            "latest", "0.9.3-", "0.9.3+", " 0.9.3", "0.9.3 ",
+        ]:
+            for channel in packager.CHANNELS:
+                with self.subTest(value=value, channel=channel):
+                    manifest = json.loads(self.real["manifest.json"])
+                    manifest["minDecaidVersion"] = value
+                    files = dict(self.real)
+                    files["manifest.json"] = json.dumps(manifest).encode()
+                    with self.assertRaisesRegex(ValueError, "minDecaidVersion"):
+                        packager.apply_channel(files, channel)
+
+    def test_a_valid_semver_with_prerelease_or_build_metadata_is_accepted(self):
+        # The host parser accepts strict SemVer prerelease/build suffixes; the
+        # channel rewrite still selects the documented stable minimum.
+        for value in ["0.9.3-beta.1", "0.9.3+7", "1.0.0-rc.1+build.5"]:
+            with self.subTest(value=value):
+                manifest = json.loads(self.real["manifest.json"])
+                manifest["minDecaidVersion"] = value
+                files = dict(self.real)
+                files["manifest.json"] = json.dumps(manifest).encode()
+                rewritten, _ = packager.apply_channel(files, "upstream")
+                self.assertEqual(
+                    json.loads(rewritten["manifest.json"])["minDecaidVersion"], "0.9.2"
+                )
+
+    def test_a_source_minimum_that_drifts_from_the_fork_channel_is_refused(self):
+        manifest = json.loads(self.real["manifest.json"])
+        manifest["minDecaidVersion"] = "0.9.2"
+        files = dict(self.real)
+        files["manifest.json"] = json.dumps(manifest).encode()
+        with self.assertRaisesRegex(ValueError, "for the fork channel"):
+            packager.apply_channel(files, "fork")
+
+    def test_packaging_both_channels_rewrites_only_the_documented_manifest_fields(self):
+        upstream, _ = packager.apply_channel(self.real, "upstream")
+        fork, _ = packager.apply_channel(self.real, "fork")
+        upstream_manifest = json.loads(upstream["manifest.json"])
+        fork_manifest = json.loads(fork["manifest.json"])
+        self.assertNotIn("surfaces", upstream_manifest)
+        self.assertEqual(fork_manifest["surfaces"], json.loads(self.real["manifest.json"])["surfaces"])
+        self.assertEqual(upstream_manifest["minDecaidVersion"], "0.9.2")
+        self.assertEqual(fork_manifest["minDecaidVersion"], "0.9.3")
+        self.assertEqual(upstream_manifest["version"], fork_manifest["version"])
 
     def test_each_channel_is_a_different_artefact_on_disk(self):
         upstream = self.cut("upstream")

@@ -120,7 +120,7 @@ class ReleaseSetTests(unittest.TestCase):
 
 
 class DocumentedManifestDiffTests(unittest.TestCase):
-    """The two channels may differ in exactly two manifest places, and no more."""
+    """The two channels may differ in exactly three manifest places, and no more."""
 
     def manifests(self):
         return (
@@ -156,6 +156,23 @@ class DocumentedManifestDiffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not ship a top-level surfaces block"):
             release_assets.assert_documented_manifest_diff(upstream, fork, packager)
 
+    def test_the_shipped_minimum_versions_are_the_documented_channel_values(self):
+        upstream, fork = self.manifests()
+        self.assertEqual(upstream["minDecaidVersion"], "0.9.2")
+        self.assertEqual(fork["minDecaidVersion"], "0.9.3")
+
+    def test_a_wrong_or_missing_minimum_version_is_refused(self):
+        for key, channel, action, message in [
+            ("upstream missing", "upstream", lambda m: m.pop("minDecaidVersion"), "upstream artefact must declare minDecaidVersion 0.9.2"),
+            ("fork wrong", "fork", lambda m: m.update(minDecaidVersion="0.9.2"), "fork artefact must declare minDecaidVersion 0.9.3"),
+            ("upstream wrong", "upstream", lambda m: m.update(minDecaidVersion="0.9.3"), "upstream artefact must declare minDecaidVersion 0.9.2"),
+        ]:
+            with self.subTest(key=key):
+                upstream, fork = self.manifests()
+                action(upstream if channel == "upstream" else fork)
+                with self.assertRaisesRegex(ValueError, message):
+                    release_assets.assert_documented_manifest_diff(upstream, fork, packager)
+
 
 class ReleaseNotesTests(unittest.TestCase):
     def test_the_notes_name_both_artefacts_and_which_host_each_is_for(self):
@@ -170,6 +187,8 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn("upstream Decaid", notes)
         self.assertIn("fork", notes)
         self.assertIn("0.8.0", notes)
+        self.assertIn("requires Decaid 0.9.2 or later", notes)
+        self.assertIn("requires a fork build based on Decaid 0.9.3 or later", notes)
 
     def test_both_hashes_published_come_from_the_verified_entries(self):
         with tempfile.TemporaryDirectory() as temp:

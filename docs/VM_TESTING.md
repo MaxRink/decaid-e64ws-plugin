@@ -111,6 +111,8 @@ It does **not** prove physical-hardware compatibility, self-signed `wss`
 support (the plugin intentionally rejects it), or a full Decaid GUI install.
 The upstream Decaid host-compatibility tests
 (`ci/host_manifest_compat_test.dart`, `ci/host_runtime_test.dart`) run in CI
-against upstream `main`; the Linux app smoke pins `1d74fbf7`, and
+against upstream `main`; `min-host-version` runs the manifest compatibility test
+against the pinned `v0.9.6-beta.2` host (`36b1f74d9`), the first tagged host
+that enforces `minDecaidVersion`. The Linux app smoke pins the same release, and
 `ci/host_sim_test.dart` runs against the fork pin `a0dede24`. Those exercise
 the real JS host boundary, not the GUI.

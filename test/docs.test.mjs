@@ -121,3 +121,34 @@ test('the provenance table covers every committed documentation image', () => {
   assert.ok(images.length >= 14, `found ${images.length} documented images`);
   for (const image of images) assert.ok(assets.includes(image), `docs/ASSETS.md lists ${image}`);
 });
+
+// #44: the manifest declares the real per-channel host minimum. The source
+// manifest carries the fork minimum; package-plugin.py rewrites the upstream
+// release ZIP to 0.9.2 (tested in package_channels_test.py). Docs must keep
+// both channel values visible and must not drift back to a vague "latest main".
+test('the minimum Decaid version is declared and documented per channel', () => {
+  const manifest = manifestOf();
+  const strictSemver = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+  assert.match(manifest.minDecaidVersion, strictSemver, 'manifest minDecaidVersion is strict SemVer');
+  assert.equal(manifest.minDecaidVersion, '0.9.3', 'source manifest carries the fork-channel minimum');
+
+  const packager = read('scripts/package-plugin.py');
+  assert.match(packager, /MIN_DECAID_VERSION = \{"upstream": "0\.9\.2", "fork": "0\.9\.3"\}/,
+    'packager constants match the documented channel minimums');
+  assert.match(packager, /STRICT_SEMVER = re\.compile/,
+    'packager validates minDecaidVersion as strict SemVer');
+
+  const installation = section(read('README.md'), '## Installation');
+  assert.match(installation, /minDecaidVersion/, 'README Installation names the field');
+  assert.match(installation, /0\.9\.2/, 'README names the upstream minimum');
+  assert.match(installation, /0\.9\.3/, 'README names the fork minimum');
+
+  const compatibility = read('docs/UPSTREAM_COMPATIBILITY.md');
+  assert.match(compatibility, /## Minimum Decaid version/, 'compatibility doc has the minimum-version section');
+  assert.match(compatibility, /VERSION|upstream release pin|v0\.9\.6-beta\.2/, 'compatibility doc names the enforcing host release');
+  assert.match(compatibility, /`0\.9\.2`[\s\S]*`0\.9\.3`/, 'compatibility doc lists both channel minimums');
+
+  const ci = read('.github/workflows/ci.yml');
+  assert.match(ci, /ref: 36b1f74d9da652fb7a390f9b77b0af7ccbb52de6/, 'CI pins a host that enforces minDecaidVersion');
+  assert.match(ci, /min-host-version:/, 'CI has the focused pinned minDecaidVersion job');
+});

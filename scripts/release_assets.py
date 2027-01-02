@@ -56,13 +56,15 @@ def expected_contents(root, channel, packager=None):
 
 
 def assert_documented_manifest_diff(upstream, fork, packager=None):
-    """The only two differences two channels may have in `manifest.json`.
+    """The only three differences two channels may have in `manifest.json`.
 
-    #28 documented exactly these: the upstream artefact drops the top-level
+    #28 documented the first two: the upstream artefact drops the top-level
     `surfaces` block that no Decaid build parses, and its `InstancesJson`
-    description says pinning works on the fork build. Any further drift between
-    the channels is a release error rather than a detail, so it is asserted
-    instead of assumed.
+    description says pinning works on the fork build. #44 added the third:
+    `minDecaidVersion` is the real per-channel host minimum (0.9.2 upstream,
+    0.9.3 fork), never a copied latest version. Any further drift between the
+    channels is a release error rather than a detail, so it is asserted instead
+    of assumed.
     """
     packager = packager or load_packager()
     if "surfaces" in upstream:
@@ -72,8 +74,20 @@ def assert_documented_manifest_diff(upstream, fork, packager=None):
     if "surfaces" not in fork:
         raise ValueError("the fork artefact must keep the surfaces block the source tree declares")
 
+    for manifest, channel in ((upstream, "upstream"), (fork, "fork")):
+        expected = packager.MIN_DECAID_VERSION[channel]
+        actual = manifest.get("minDecaidVersion")
+        if actual != expected:
+            raise ValueError(
+                f"the {channel} artefact must declare minDecaidVersion {expected}, got {actual!r}"
+            )
+
     def outside_settings(manifest):
-        return {key: value for key, value in manifest.items() if key not in ("surfaces", "settings")}
+        return {
+            key: value
+            for key, value in manifest.items()
+            if key not in ("surfaces", "settings", "minDecaidVersion")
+        }
 
     upstream_rest, fork_rest = outside_settings(upstream), outside_settings(fork)
     differing = sorted(key for key in set(upstream_rest) | set(fork_rest) if upstream_rest.get(key) != fork_rest.get(key))
@@ -165,6 +179,8 @@ def verify(dist, root=ROOT):
 
 def release_notes(entries, version):
     """The release body, generated from the verified entries rather than by hand."""
+    packager = load_packager()
+    minima = packager.MIN_DECAID_VERSION
     by_channel = {entry["channel"]: entry for entry in entries}
     upstream, fork = by_channel["upstream"], by_channel["fork"]
     return (
@@ -177,7 +193,14 @@ def release_notes(entries, version):
         f"The tag matches manifest version {version}. Both archives were cut from this one tag, and "
         "each one's `PLUGIN_CHANNEL` constant, filename and contents were checked against the tree "
         "that passed CI. The two manifests differ only in the documented way: the upstream artefact "
-        "drops the top-level `surfaces` block and points the `certSha256` clause at the fork build.\n\n"
+        "drops the top-level `surfaces` block, points the `certSha256` clause at the fork build, "
+        "and declares its lower host minimum.\n\n"
+        f"- Upstream archive: requires Decaid {minima['upstream']} or later "
+        "(`minDecaidVersion`).\n"
+        f"- Fork archive: requires a fork build based on Decaid {minima['fork']} or later "
+        "(`minDecaidVersion`).\n\n"
+        "Decaid enforces `minDecaidVersion` from 0.9.6-beta.2 (upstream decaid#1476); older hosts "
+        "ignore the field.\n\n"
         "Physical hardware and firmware compatibility remain unvalidated; CI uses synthetic devices "
         "and cannot establish physical-device support.\n\n"
         f"SHA-256 (`{upstream['name']}`): `{upstream['sha256']}`\n\n"
